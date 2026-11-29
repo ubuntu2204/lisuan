@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""通过局域网网页运行本地 DeepSeek 模型。"""
+
+import argparse
+import hmac
+import json
+import os
+import socket
+import sys
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+DEFAULT_MODEL = Path(__file__).with_name("models") / "DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf"
+INDEX_FILE = Path(__file__).with_name("index.html")
+GF_ICD = Path("/usr/share/vulkan/icd.d/gf_icd.x86_64.json")
+MAX_REQUEST_BYTES = 1024 * 1024
+
+
+def positive_int(value: str) -> int:
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("必须为正整数")
+    return number
+
+
+def lan_address() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str | None):
+    inference_lock = threading.Lock()
+    index_html = INDEX_FILE.read_bytes()
+
+    class DeepSeekHandler(BaseHTTPRequestHandler):
+        server_version = "DeepSeekLAN/1.0"
+
+        def log_message(self, fmt: str, *args) -> None:
+            sys.stderr.write(f"[{self.log_date_time_string()}] {fmt % args}\n")
+
+        def _send_json(self, status: int, payload: dict) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _authorized(self) -> bool:
+            if not api_key:
+                return True
+            supplied = self.headers.get("Authorization", "")
+            expected = f"Bearer {api_key}"
+            return hmac.compare_digest(supplied, expected)
+
+        def _read_json(self) -> dict:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > MAX_REQUEST_BYTES:
+                raise ValueError("请求体为空或超过 1 MiB 限制")
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("请求体必须是 JSON 对象")
+            return payload
+
+        @staticmethod
+        def _messages(payload: dict) -> list[dict]:
+            messages = payload.get("messages")
+            if not isinstance(messages, list) or not messages:
+                raise ValueError("messages 必须是非空数组")
+            validated = []
+            for message in messages:
+                if not isinstance(message, dict):
+                    raise ValueError("消息格式不正确")
+                role = message.get("role")
+                content = message.get("content")
+                if role not in {"system", "user", "assistant"} or not isinstance(content, str):
+                    raise ValueError("消息 role 或 content 不正确")
+                validated.append({"role": role, "content": content})
+            return validated
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            path = urlparse(self.path).path
+            if path in {"/", "/index.html"}:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(index_html)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(index_html)
+                return
+            if path == "/health":
+                self._send_json(200, {
+                    "ok": True,
+                    "model": model_name,
+                    "context": n_ctx,
+                    "backend": backend,
+                    "busy": inference_lock.locked(),
+                })
+                return
+            if path == "/v1/models":
+                if not self._authorized():
+                    self._send_json(401, {"error": "未授权"})
+                    return
+                self._send_json(200, {
+                    "object": "list",
+                    "data": [{
+                        "id": model_name,
+                        "object": "model",
+                        "created": 0,
+                        "owned_by": "local",
+                    }],
+                })
+                return
+            self._send_json(404, {"error": "页面不存在"})
+
+        def do_POST(self) -> None:
+            path = urlparse(self.path).path
+            if path not in {"/api/chat", "/v1/chat/completions"}:
+                self._send_json(404, {"error": "接口不存在"})
+                return
+            if not self._authorized():
+                self._send_json(401, {"error": "API Key 不正确或缺失"})
+                return
+            try:
+                payload = self._read_json()
+                messages = self._messages(payload)
+                max_tokens = int(payload.get("max_tokens", 512))
+                temperature = float(payload.get("temperature", 0.6))
+                if not 1 <= max_tokens <= min(2048, n_ctx):
+                    raise ValueError(f"max_tokens 必须在 1 到 {min(2048, n_ctx)} 之间")
+                if not 0 <= temperature <= 2:
+                    raise ValueError("temperature 必须在 0 到 2 之间")
+            except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+
+            if bool(payload.get("stream", False)):
+                self._stream_chat(messages, max_tokens, temperature, inference_lock)
+            else:
+                self._chat(messages, max_tokens, temperature, inference_lock)
+
+        def _chat(self, messages: list[dict], max_tokens: int, temperature: float,
+                  lock: threading.Lock) -> None:
+            try:
+                with lock:
+                    result = self.server.llm.create_chat_completion(
+                        messages=messages,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        top_p=0.95,
+                    )
+                self._send_json(200, result)
+            except Exception as exc:
+                traceback.print_exc()
+                self._send_json(500, {"error": f"推理失败：{exc}"})
+
+        def _stream_chat(self, messages: list[dict], max_tokens: int, temperature: float,
+                         lock: threading.Lock) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.close_connection = True
+            try:
+                with lock:
+                    stream = self.server.llm.create_chat_completion(
+                        messages=messages,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        top_p=0.95,
+                        stream=True,
+                    )
+                    for chunk in stream:
+                        delta = chunk["choices"][0].get("delta", {})
+                        content = delta.get("content")
+                        if content:
+                            data = json.dumps({"content": content}, ensure_ascii=False)
+                            self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception as exc:
+                traceback.print_exc()
+                data = json.dumps({"error": f"推理失败：{exc}"}, ensure_ascii=False)
+                try:
+                    self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+            finally:
+                try:
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+    return DeepSeekHandler
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="局域网网页版 DeepSeek（默认 14B + Vulkan）")
+    parser.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0")
+    parser.add_argument("--port", type=positive_int, default=8000, help="监听端口，默认 8000")
+    parser.add_argument(
+        "--model-path",
+        type=Path,
+        default=DEFAULT_MODEL,
+        metavar="PATH",
+        help="GGUF 模型路径，默认 14B Q4_K_M",
+    )
+    parser.add_argument("--ctx-size", type=positive_int, default=4096, help="上下文长度")
+    parser.add_argument("--threads", type=positive_int, default=4, help="CPU 线程数")
+    parser.add_argument("--api-key", default=os.environ.get("DEEPSEEK_API_KEY"), help="可选访问密钥")
+    parser.add_argument("--cpu", action="store_true", help="强制使用 CPU")
+    args = parser.parse_args()
+
+    model_path = args.model_path.expanduser()
+    if not model_path.is_file():
+        parser.error(f"模型文件不存在：{model_path}")
+    if not INDEX_FILE.is_file():
+        parser.error(f"网页文件不存在：{INDEX_FILE}")
+
+    if not args.cpu:
+        if not GF_ICD.is_file():
+            parser.error(f"未找到砺算 Vulkan ICD：{GF_ICD}")
+        os.environ.setdefault("VK_DRIVER_FILES", str(GF_ICD))
+        os.environ.setdefault("VK_ICD_FILENAMES", str(GF_ICD))
+        # gf 22.0.4 的 FP16 Vulkan 路径会产生错误输出，必须禁用。
+        os.environ.setdefault("GGML_VK_DISABLE_F16", "1")
+
+    from llama_cpp import Llama
+
+    backend = "CPU" if args.cpu else "Vulkan / LISUAN 7G100"
+    print(f"正在加载模型：{model_path}", flush=True)
+    print(f"后端：{backend}；上下文：{args.ctx_size}", flush=True)
+    llm = Llama(
+        model_path=str(model_path),
+        n_ctx=args.ctx_size,
+        n_threads=args.threads,
+        n_gpu_layers=0 if args.cpu else 99,
+        verbose=True,
+    )
+
+    handler = create_handler(llm, model_path.name, args.ctx_size, backend, args.api_key)
+    server = ThreadingHTTPServer((args.host, args.port), handler)
+    server.daemon_threads = True
+    server.llm = llm
+
+    address = lan_address() if args.host in {"0.0.0.0", "::"} else args.host
+    print("\n模型加载完成，网页服务已启动：", flush=True)
+    print(f"  本机：http://127.0.0.1:{args.port}", flush=True)
+    print(f"  局域网：http://{address}:{args.port}", flush=True)
+    if args.api_key:
+        print("  访问密钥：已启用（网页右上角输入）", flush=True)
+    elif args.host not in {"127.0.0.1", "localhost", "::1"}:
+        print("  警告：当前未设置 API Key，同一局域网内可访问服务。", flush=True)
+    print("按 Ctrl+C 停止服务。\n", flush=True)
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n正在停止服务……", flush=True)
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

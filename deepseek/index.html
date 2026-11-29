@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeepSeek 局域网聊天</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7fb;
+      --panel: #ffffff;
+      --text: #172033;
+      --muted: #68738a;
+      --line: #dfe5ef;
+      --accent: #4d6bfe;
+      --accent-soft: #eef1ff;
+      --user: #4d6bfe;
+      --assistant: #f0f3f9;
+      --danger: #c43838;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11151d;
+        --panel: #191f2a;
+        --text: #e8edf7;
+        --muted: #98a4ba;
+        --line: #2b3444;
+        --accent: #8296ff;
+        --accent-soft: #252e4a;
+        --user: #4d6bfe;
+        --assistant: #232b39;
+        --danger: #ff8c8c;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    header {
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 24px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .logo {
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      background: var(--accent);
+      color: white;
+      font-weight: 800;
+      font-size: 20px;
+    }
+    .title { font-weight: 700; line-height: 1.2; }
+    .subtitle { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-actions { display: flex; align-items: center; gap: 10px; }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .status::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #9aa5b8;
+    }
+    .status.online::before { background: #28b47d; }
+    .status.busy::before { background: #e5a629; }
+    button, input, textarea { font: inherit; }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 9px 16px;
+      background: var(--accent);
+      color: white;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .key-button { padding: 7px 11px; font-size: 13px; }
+    main {
+      max-width: 960px;
+      height: calc(100vh - 68px);
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 20px 16px;
+      gap: 14px;
+    }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 4px 20px;
+      scroll-behavior: smooth;
+    }
+    .empty {
+      height: 100%;
+      display: grid;
+      place-content: center;
+      text-align: center;
+      color: var(--muted);
+      gap: 8px;
+    }
+    .empty strong { color: var(--text); font-size: 22px; }
+    .message {
+      display: flex;
+      margin: 14px 0;
+      gap: 10px;
+    }
+    .message.user { flex-direction: row-reverse; }
+    .avatar {
+      flex: 0 0 32px;
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      background: var(--assistant);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .message.user .avatar { background: var(--accent-soft); }
+    .bubble {
+      max-width: min(78%, 720px);
+      padding: 11px 14px;
+      border-radius: 14px;
+      background: var(--assistant);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .message.user .bubble { background: var(--user); color: white; }
+    .composer {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: 0 8px 30px rgba(20, 30, 60, .05);
+    }
+    textarea {
+      width: 100%;
+      min-height: 66px;
+      max-height: 180px;
+      resize: vertical;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--text);
+      padding: 4px 6px 10px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .options { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 13px; flex-wrap: wrap; }
+    label { display: inline-flex; align-items: center; gap: 7px; }
+    input[type="number"] {
+      width: 76px;
+      padding: 5px 7px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--text);
+    }
+    input[type="range"] { width: 100px; accent-color: var(--accent); }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 7px; }
+    dialog {
+      width: min(420px, calc(100vw - 32px));
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--panel);
+      color: var(--text);
+      padding: 22px;
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, .45); }
+    dialog h2 { margin: 0 0 8px; font-size: 18px; }
+    dialog p { color: var(--muted); margin-top: 0; font-size: 13px; }
+    dialog input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    #error {
+      display: none;
+      color: var(--danger);
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    @media (max-width: 640px) {
+      header { padding: 0 14px; }
+      .subtitle, .status { display: none; }
+      main { padding: 12px 10px; height: calc(100vh - 68px); }
+      .bubble { max-width: 88%; }
+      .options { gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">D</div>
+      <div style="min-width:0">
+        <div class="title">DeepSeek 局域网聊天</div>
+        <div class="subtitle" id="model-label">正在连接本地模型…</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="status" id="status">连接中</span>
+      <button class="secondary key-button" id="key-button">访问密钥</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="messages" aria-live="polite">
+      <div class="empty" id="empty">
+        <strong>本地模型，局域网可用</strong>
+        <span>输入问题开始对话，支持多轮上下文与流式输出。</span>
+      </div>
+    </section>
+
+    <form class="composer" id="chat-form">
+      <div id="error"></div>
+      <textarea id="prompt" placeholder="输入问题，Ctrl + Enter 发送…" autofocus></textarea>
+      <div class="controls">
+        <div class="options">
+          <label>最大输出
+            <input id="max-tokens" type="number" min="1" max="2048" value="512">
+          </label>
+          <label>温度
+            <input id="temperature" type="range" min="0" max="2" step="0.1" value="0.6">
+            <span id="temperature-value">0.6</span>
+          </label>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="secondary" id="clear-button">新对话</button>
+          <button type="submit" id="send-button">发送</button>
+        </div>
+      </div>
+      <div class="hint">模型在服务器本机运行；请求和回答通过局域网传输。</div>
+    </form>
+  </main>
+
+  <dialog id="key-dialog">
+    <h2>访问密钥</h2>
+    <p>仅当服务启动时设置了 API Key 才需要填写。密钥只保存在当前浏览器会话中。</p>
+    <input id="api-key" type="password" placeholder="输入 API Key" autocomplete="off">
+    <div class="dialog-actions">
+      <button class="secondary" type="button" id="cancel-key">取消</button>
+      <button type="button" id="save-key">保存</button>
+    </div>
+  </dialog>
+
+  <script>
+    const messagesEl = document.getElementById('messages');
+    const emptyEl = document.getElementById('empty');
+    const formEl = document.getElementById('chat-form');
+    const promptEl = document.getElementById('prompt');
+    const sendEl = document.getElementById('send-button');
+    const clearEl = document.getElementById('clear-button');
+    const statusEl = document.getElementById('status');
+    const modelLabel = document.getElementById('model-label');
+    const errorEl = document.getElementById('error');
+    const maxTokensEl = document.getElementById('max-tokens');
+    const temperatureEl = document.getElementById('temperature');
+    const temperatureValue = document.getElementById('temperature-value');
+    const keyDialog = document.getElementById('key-dialog');
+    const keyInput = document.getElementById('api-key');
+
+    let messages = [];
+    let busy = false;
+    let apiKey = sessionStorage.getItem('deepseek-api-key') || '';
+
+    function setStatus(text, className = '') {
+      statusEl.textContent = text;
+      statusEl.className = `status ${className}`.trim();
+    }
+
+    function showError(text = '') {
+      errorEl.textContent = text;
+      errorEl.style.display = text ? 'block' : 'none';
+    }
+
+    function scrollToBottom() {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function addMessageElement(role, content) {
+      emptyEl.style.display = 'none';
+      const row = document.createElement('div');
+      row.className = `message ${role}`;
+      row.dataset.messageIndex = String(messages.length - 1);
+
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      avatar.textContent = role === 'user' ? '你' : 'AI';
+
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble message-content';
+      bubble.textContent = content || '…';
+
+      row.append(avatar, bubble);
+      messagesEl.appendChild(row);
+      scrollToBottom();
+      return bubble;
+    }
+
+    function renderAllMessages() {
+      messagesEl.querySelectorAll('.message').forEach(node => node.remove());
+      messages.forEach(message => addMessageElement(message.role, message.content));
+    }
+
+    async function readError(response) {
+      try {
+        const data = await response.json();
+        return data.error || `HTTP ${response.status}`;
+      } catch {
+        return `HTTP ${response.status}`;
+      }
+    }
+
+    async function checkHealth() {
+      try {
+        const response = await fetch('/health', { cache: 'no-store' });
+        if (!response.ok) throw new Error('服务未就绪');
+        const data = await response.json();
+        modelLabel.textContent = `${data.model} · ${data.context} tokens · ${data.backend}`;
+        modelLabel.title = data.model;
+        setStatus(data.busy ? '推理中' : '在线', data.busy ? 'busy' : 'online');
+      } catch {
+        modelLabel.textContent = '无法连接本地模型服务';
+        setStatus('离线');
+      }
+    }
+
+    async function sendMessage(event) {
+      event.preventDefault();
+      if (busy) return;
+      const prompt = promptEl.value.trim();
+      if (!prompt) return;
+
+      showError();
+      messages.push({ role: 'user', content: prompt });
+      addMessageElement('user', prompt);
+      promptEl.value = '';
+      busy = true;
+      sendEl.disabled = true;
+      clearEl.disabled = true;
+      promptEl.disabled = true;
+      setStatus('推理中', 'busy');
+
+      const assistant = { role: 'assistant', content: '' };
+      messages.push(assistant);
+      const bubble = addMessageElement('assistant', '');
+
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
+          },
+          body: JSON.stringify({
+            messages: messages.slice(0, -1),
+            max_tokens: Number(maxTokensEl.value),
+            temperature: Number(temperatureEl.value),
+            stream: true
+          })
+        });
+        if (!response.ok) throw new Error(await readError(response));
+        if (!response.body) throw new Error('浏览器不支持流式响应');
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let finished = false;
+
+        while (!finished) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary;
+          while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+            const block = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            const dataLine = block.split('\n').find(line => line.startsWith('data:'));
+            if (!dataLine) continue;
+            const data = dataLine.slice(5).trim();
+            if (data === '[DONE]') {
+              finished = true;
+              break;
+            }
+            const payload = JSON.parse(data);
+            if (payload.error) throw new Error(payload.error);
+            if (payload.content) {
+              assistant.content += payload.content;
+              bubble.textContent = assistant.content;
+              scrollToBottom();
+            }
+          }
+        }
+
+        if (!assistant.content) assistant.content = '（模型没有返回内容）';
+        bubble.textContent = assistant.content;
+      } catch (error) {
+        assistant.content = `请求失败：${error.message}`;
+        bubble.textContent = assistant.content;
+        bubble.style.color = 'var(--danger)';
+        showError(error.message);
+      } finally {
+        busy = false;
+        sendEl.disabled = false;
+        clearEl.disabled = false;
+        promptEl.disabled = false;
+        promptEl.focus();
+        setStatus('在线', 'online');
+        scrollToBottom();
+      }
+    }
+
+    formEl.addEventListener('submit', sendMessage);
+    promptEl.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        formEl.requestSubmit();
+      }
+    });
+    temperatureEl.addEventListener('input', () => {
+      temperatureValue.textContent = temperatureEl.value;
+    });
+    clearEl.addEventListener('click', () => {
+      if (busy) return;
+      if (messages.length && !confirm('开始新对话并清空当前上下文？')) return;
+      messages = [];
+      messagesEl.querySelectorAll('.message').forEach(node => node.remove());
+      emptyEl.style.display = 'grid';
+      showError();
+      promptEl.focus();
+    });
+    document.getElementById('key-button').addEventListener('click', () => {
+      keyInput.value = apiKey;
+      keyDialog.showModal();
+    });
+    document.getElementById('cancel-key').addEventListener('click', () => keyDialog.close());
+    document.getElementById('save-key').addEventListener('click', () => {
+      apiKey = keyInput.value.trim();
+      sessionStorage.setItem('deepseek-api-key', apiKey);
+      keyDialog.close();
+      showError();
+      promptEl.focus();
+    });
+
+    checkHealth();
+    setInterval(checkHealth, 5000);
+  </script>
+</body>
+</html>
