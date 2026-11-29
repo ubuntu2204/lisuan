@@ -57,6 +57,11 @@ starcraft-remastered/game/
 starcraft-remastered/game.install.*/
 starcraft-remastered/runtime.*
 
+# ---- 剑侠情缘系列：3DM 绿色版厂商游戏文件，仅本机运行 ----
+# 来源：~/development/3DMGAME-xjxqy.CHS.Green.rar、3DMGAME_moon2.CHS.Green.rar、
+# 3DMGAME_moondlc.CHS.Green.rar；仓库只保留安装、启动与桌面集成脚本。
+jianxia-qingyuan/game/
+
 # ---- 本地诊断草稿区：构建日志、探针、解包的厂商源码等，整体不入库 ----
 _work/
 
