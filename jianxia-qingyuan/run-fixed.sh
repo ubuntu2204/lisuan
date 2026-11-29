@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 至砺算：剑侠情缘系列启动器（含退出收尾）。
 # Wine 11 WoW64 + 32 位 lavapipe；不自动重启、不做存活拉起。
+# 除窗口关闭外，也识别主菜单“离开游戏”后的黑屏退出，避免 Wine 进程残留。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,6 +29,7 @@ case "${1:-}" in
     --status)
         rc=0
         [[ -x "$WINE" ]] && echo "[OK] Wine：$WINE" || { echo "[--] Wine 缺失"; rc=1; }
+        [[ -f "$ICD" ]] && echo "[OK] Vulkan ICD：$ICD" || { echo "[--] ICD 缺失"; rc=1; }
         [[ -f "$PREFIX/system.reg" ]] && echo "[OK] 前缀：$PREFIX" || { echo "[--] 前缀缺失"; rc=1; }
         for game in new sword2 moon; do
             select_game "$game"
@@ -51,5 +53,6 @@ exec env \
     WINEDLLOVERRIDES='mscoree=,mshtml=,winemenubuilder=' \
     LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa \
     WINEDEBUG="${JXQY_WINEDEBUG:--all}" \
-    python3 "$SCRIPT_DIR/exit-guard.py" --match Sword --grace "${JXQY_EXIT_GRACE:-2}" -- \
+    python3 "$SCRIPT_DIR/exit-guard.py" --match Sword --grace "${JXQY_EXIT_GRACE:-2}" \
+        --black-exit-grace "${JXQY_BLACK_EXIT_GRACE:-2}" -- \
         "$WINE" "$MAIN" "$@"

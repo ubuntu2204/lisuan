@@ -11,6 +11,7 @@ DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
 [[ -n "$DESKTOP_DIR" && "$DESKTOP_DIR" != "$HOME" ]] || DESKTOP_DIR="$HOME/Desktop"
 APP_DIR="$HOME/.local/share/applications"
 BACKUP_DIR="$HOME/.local/share/jianxia-qingyuan/desktop-backups"
+RUN_BACKUP="$BACKUP_DIR/$(date +%Y%m%d-%H%M%S)"
 
 games=(new sword2 moon)
 names=("新剑侠情缘" "剑侠情缘2白金版" "剑侠情缘外传：月影传说")
@@ -22,7 +23,7 @@ mains=(
 )
 ids=(jianxia-new jianxia-sword2 jianxia-moon)
 
-mkdir -p "$ICON_ROOT" "$WORK_ICONS" "$APP_DIR" "$DESKTOP_DIR" "$BACKUP_DIR"
+mkdir -p "$ICON_ROOT" "$WORK_ICONS" "$APP_DIR" "$DESKTOP_DIR" "$BACKUP_DIR" "$RUN_BACKUP"
 for i in "${!games[@]}"; do
     id="${ids[$i]}"
     main="${mains[$i]}"
@@ -46,13 +47,17 @@ PY
         [[ -s "$src" ]] || { echo "错误：图标提取失败：$src" >&2; exit 1; }
         dest="$ICON_ROOT/hicolor/$size/apps"
         mkdir -p "$dest"
+        if [[ -f "$dest/$id.png" ]]; then
+            mkdir -p "$RUN_BACKUP/icons/$size/apps"
+            cp -p "$dest/$id.png" "$RUN_BACKUP/icons/$size/apps/$id.png"
+        fi
         cp "$src" "$dest/$id.png"
     done
 
     for dir in "$APP_DIR" "$DESKTOP_DIR"; do
         entry="$dir/$id.desktop"
         if [[ -f "$entry" ]]; then
-            cp -p "$entry" "$BACKUP_DIR/$(date +%Y%m%d-%H%M%S)-$(basename "$dir")-$id.desktop.bak"
+            cp -p "$entry" "$RUN_BACKUP/$(basename "$dir")-$id.desktop.bak"
         fi
         cat > "$entry" <<EOF
 [Desktop Entry]
@@ -60,10 +65,12 @@ Type=Application
 Name=${names[$i]}
 Name[en_US]=${english[$i]}
 Comment=${names[$i]}（Wine 11 WoW64，32 位 lavapipe 软件渲染）
-Exec="$SCRIPT_DIR/run.sh" ${games[$i]}
-Icon=$id
+Exec="$SCRIPT_DIR/run-fixed.sh" ${games[$i]}
+TryExec="$SCRIPT_DIR/run-fixed.sh"
+Icon=$ICON_ROOT/hicolor/256x256/apps/$id.png
 Terminal=false
 Categories=Game;
+Keywords=剑侠情缘;游戏;单机;
 StartupNotify=false
 EOF
         chmod 0755 "$entry"
