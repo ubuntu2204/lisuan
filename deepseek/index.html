@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DeepSeek 局域网聊天</title>
+  <title>DeepSeek 本地工作台</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -224,7 +224,7 @@
     <div class="brand">
       <div class="logo">D</div>
       <div style="min-width:0">
-        <div class="title">DeepSeek 局域网聊天</div>
+        <div class="title">DeepSeek 本地工作台</div>
         <div class="subtitle" id="model-label">正在连接本地模型…</div>
       </div>
     </div>
@@ -237,22 +237,22 @@
   <main>
     <section id="messages" aria-live="polite">
       <div class="empty" id="empty">
-        <strong>本地模型，局域网可用</strong>
-        <span>输入问题开始对话，支持多轮上下文与流式输出。</span>
+        <strong id="empty-title">本地模型，局域网可用</strong>
+        <span id="empty-description">输入问题开始对话，支持多轮上下文与流式输出。</span>
       </div>
     </section>
 
     <form class="composer" id="chat-form">
       <div id="error"></div>
-      <textarea id="prompt" placeholder="输入问题，Ctrl + Enter 发送…" autofocus></textarea>
+      <textarea id="prompt" placeholder="输入文案需求，例如：为一款手冲咖啡写 3 条小红书标题…" autofocus></textarea>
       <div class="controls">
         <div class="options">
           <label>最大输出
-            <input id="max-tokens" type="number" min="1" max="2048" value="512">
+            <input id="max-tokens" type="number" min="1" max="2048" value="1024">
           </label>
           <label>温度
-            <input id="temperature" type="range" min="0" max="2" step="0.1" value="0.6">
-            <span id="temperature-value">0.6</span>
+            <input id="temperature" type="range" min="0" max="2" step="0.1" value="0.8">
+            <span id="temperature-value">0.8</span>
           </label>
         </div>
         <div style="display:flex;gap:8px">
@@ -289,9 +289,13 @@
     const temperatureValue = document.getElementById('temperature-value');
     const keyDialog = document.getElementById('key-dialog');
     const keyInput = document.getElementById('api-key');
+    const emptyTitle = document.getElementById('empty-title');
+    const emptyDescription = document.getElementById('empty-description');
 
     let messages = [];
     let busy = false;
+    let defaultsLoaded = false;
+    let showReasoning = true;
     let apiKey = sessionStorage.getItem('deepseek-api-key') || '';
 
     function setStatus(text, className = '') {
@@ -302,6 +306,13 @@
     function showError(text = '') {
       errorEl.textContent = text;
       errorEl.style.display = text ? 'block' : 'none';
+    }
+
+    function visibleContent(content) {
+      if (showReasoning || !content.startsWith('<think>')) return content;
+      const end = content.indexOf('</think>');
+      if (end < 0) return '正在组织文案…';
+      return content.slice(end + '</think>'.length).trimStart();
     }
 
     function scrollToBottom() {
@@ -347,8 +358,24 @@
         const response = await fetch('/health', { cache: 'no-store' });
         if (!response.ok) throw new Error('服务未就绪');
         const data = await response.json();
-        modelLabel.textContent = `${data.model} · ${data.context} tokens · ${data.backend}`;
+        modelLabel.textContent = `${data.preset_label} · ${data.model} · ${data.context} tokens · ${data.backend}`;
         modelLabel.title = data.model;
+        showReasoning = data.show_reasoning !== false;
+        if (!defaultsLoaded) {
+          maxTokensEl.value = data.default_max_tokens;
+          temperatureEl.value = data.default_temperature;
+          temperatureValue.textContent = data.default_temperature;
+          defaultsLoaded = true;
+        }
+        if (data.preset === 'copywriting') {
+          emptyTitle.textContent = '文案写作场景已就绪';
+          emptyDescription.textContent = '输入受众、渠道、卖点和语气；信息不全时，模型会先提出关键问题。';
+          promptEl.placeholder = '输入文案需求，例如：为一款手冲咖啡写 3 条小红书标题…';
+        } else {
+          emptyTitle.textContent = '本地模型，局域网可用';
+          emptyDescription.textContent = '输入问题开始对话，支持多轮上下文与流式输出。';
+          promptEl.placeholder = '输入问题，Ctrl + Enter 发送…';
+        }
         setStatus(data.busy ? '推理中' : '在线', data.busy ? 'busy' : 'online');
       } catch {
         modelLabel.textContent = '无法连接本地模型服务';
@@ -417,14 +444,14 @@
             if (payload.error) throw new Error(payload.error);
             if (payload.content) {
               assistant.content += payload.content;
-              bubble.textContent = assistant.content;
+              bubble.textContent = visibleContent(assistant.content);
               scrollToBottom();
             }
           }
         }
 
         if (!assistant.content) assistant.content = '（模型没有返回内容）';
-        bubble.textContent = assistant.content;
+        bubble.textContent = visibleContent(assistant.content);
       } catch (error) {
         assistant.content = `请求失败：${error.message}`;
         bubble.textContent = assistant.content;

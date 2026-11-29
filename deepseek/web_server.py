@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+from presets import PRESETS, get_preset
+
 DEFAULT_MODEL = Path(__file__).with_name("models") / "DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf"
 INDEX_FILE = Path(__file__).with_name("index.html")
 GF_ICD = Path("/usr/share/vulkan/icd.d/gf_icd.x86_64.json")
@@ -35,7 +37,8 @@ def lan_address() -> str:
         return "127.0.0.1"
 
 
-def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str | None):
+def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str | None,
+                  preset: dict):
     inference_lock = threading.Lock()
     index_html = INDEX_FILE.read_bytes()
 
@@ -110,6 +113,11 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
                     "model": model_name,
                     "context": n_ctx,
                     "backend": backend,
+                    "preset": preset["name"],
+                    "preset_label": preset["label"],
+                    "default_max_tokens": preset["max_tokens"],
+                    "default_temperature": preset["temperature"],
+                    "show_reasoning": preset["show_reasoning"],
                     "busy": inference_lock.locked(),
                 })
                 return
@@ -140,8 +148,9 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
             try:
                 payload = self._read_json()
                 messages = self._messages(payload)
-                max_tokens = int(payload.get("max_tokens", 512))
-                temperature = float(payload.get("temperature", 0.6))
+                messages.insert(0, {"role": "system", "content": preset["system_prompt"]})
+                max_tokens = int(payload.get("max_tokens", preset["max_tokens"]))
+                temperature = float(payload.get("temperature", preset["temperature"]))
                 if not 1 <= max_tokens <= min(2048, n_ctx):
                     raise ValueError(f"max_tokens 必须在 1 到 {min(2048, n_ctx)} 之间")
                 if not 0 <= temperature <= 2:
@@ -163,7 +172,7 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
                         messages=messages,
                         max_tokens=max_tokens,
                         temperature=temperature,
-                        top_p=0.95,
+                        top_p=preset["top_p"],
                     )
                 self._send_json(200, result)
             except Exception as exc:
@@ -184,7 +193,7 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
                         messages=messages,
                         max_tokens=max_tokens,
                         temperature=temperature,
-                        top_p=0.95,
+                        top_p=preset["top_p"],
                         stream=True,
                     )
                     for chunk in stream:
@@ -227,8 +236,23 @@ def main() -> int:
     parser.add_argument("--ctx-size", type=positive_int, default=4096, help="上下文长度")
     parser.add_argument("--threads", type=positive_int, default=4, help="CPU 线程数")
     parser.add_argument("--api-key", default=os.environ.get("DEEPSEEK_API_KEY"), help="可选访问密钥")
+    parser.add_argument("--preset", choices=PRESETS, default="copywriting", help="场景预设，默认 copywriting")
+    parser.add_argument("--system-prompt", help="自定义系统提示词，覆盖场景预设")
+    parser.add_argument("--max-tokens", type=positive_int, help="默认最大输出长度")
+    parser.add_argument("--temperature", type=float, help="默认采样温度")
     parser.add_argument("--cpu", action="store_true", help="强制使用 CPU")
     args = parser.parse_args()
+
+    preset = get_preset(args.preset)
+    preset["name"] = args.preset
+    if args.system_prompt is not None:
+        preset["system_prompt"] = args.system_prompt
+    if args.max_tokens is not None:
+        preset["max_tokens"] = args.max_tokens
+    if args.temperature is not None:
+        if not 0 <= args.temperature <= 2:
+            parser.error("temperature 必须在 0 到 2 之间")
+        preset["temperature"] = args.temperature
 
     model_path = args.model_path.expanduser()
     if not model_path.is_file():
@@ -248,7 +272,7 @@ def main() -> int:
 
     backend = "CPU" if args.cpu else "Vulkan / LISUAN 7G100"
     print(f"正在加载模型：{model_path}", flush=True)
-    print(f"后端：{backend}；上下文：{args.ctx_size}", flush=True)
+    print(f"后端：{backend}；上下文：{args.ctx_size}；场景：{preset['label']}", flush=True)
     llm = Llama(
         model_path=str(model_path),
         n_ctx=args.ctx_size,
@@ -257,7 +281,7 @@ def main() -> int:
         verbose=True,
     )
 
-    handler = create_handler(llm, model_path.name, args.ctx_size, backend, args.api_key)
+    handler = create_handler(llm, model_path.name, args.ctx_size, backend, args.api_key, preset)
     server = ThreadingHTTPServer((args.host, args.port), handler)
     server.daemon_threads = True
     server.llm = llm

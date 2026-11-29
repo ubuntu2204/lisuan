@@ -5,6 +5,8 @@ import argparse
 import os
 from pathlib import Path
 
+from presets import PRESETS, get_preset
+
 DEFAULT_MODEL = Path(__file__).with_name("models") / "DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
 GF_ICD = Path("/usr/share/vulkan/icd.d/gf_icd.x86_64.json")
 
@@ -20,11 +22,23 @@ def main() -> int:
         help="GGUF 模型路径（默认使用 7B Q4_K_M 模型）",
     )
     parser.add_argument("--cpu", action="store_true", help="强制使用 CPU")
-    parser.add_argument("--max-tokens", type=int, default=256)
+    parser.add_argument("--preset", choices=PRESETS, default="general", help="场景预设，默认 general")
+    parser.add_argument("--system-prompt", help="自定义系统提示词，覆盖场景预设")
+    parser.add_argument("--max-tokens", type=int, help="最大生成长度，默认使用场景预设")
+    parser.add_argument("--temperature", type=float, help="采样温度，默认使用场景预设")
     parser.add_argument("--ctx-size", type=int, default=4096)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
+
+    preset = get_preset(args.preset)
+    max_tokens = preset["max_tokens"] if args.max_tokens is None else args.max_tokens
+    temperature = preset["temperature"] if args.temperature is None else args.temperature
+    system_prompt = preset["system_prompt"] if args.system_prompt is None else args.system_prompt
+    if max_tokens <= 0:
+        parser.error("max-tokens 必须大于 0")
+    if not 0 <= temperature <= 2:
+        parser.error("temperature 必须在 0 到 2 之间")
 
     model_path = args.model_path.expanduser()
     if not model_path.is_file():
@@ -52,10 +66,13 @@ def main() -> int:
         verbose=args.verbose,
     )
     result = llm.create_chat_completion(
-        messages=[{"role": "user", "content": prompt}],
-        max_tokens=args.max_tokens,
-        temperature=0.6,
-        top_p=0.95,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ],
+        max_tokens=max_tokens,
+        temperature=temperature,
+        top_p=preset["top_p"],
     )
     print(result["choices"][0]["message"]["content"])
     return 0
