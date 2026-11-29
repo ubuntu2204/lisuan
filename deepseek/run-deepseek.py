@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""运行本地 DeepSeek 模型，默认使用砺算 GPU + Vulkan 与 CPU 混合推理。"""
+"""运行本地 DeepSeek 模型，默认使用砺算 GPU + Vulkan 全层推理。"""
 
 import argparse
 import os
@@ -28,7 +28,7 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, help="采样温度，默认使用场景预设")
     parser.add_argument("--ctx-size", type=int, default=16384)
     parser.add_argument("--threads", type=int, default=16)
-    parser.add_argument("--gpu-layers", type=int, default=40, help="卸载到 GPU 的层数，其余层使用 CPU/内存")
+    parser.add_argument("--gpu-layers", type=int, default=49, help="卸载到 GPU 的层数，默认 49（全部层）")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -66,6 +66,11 @@ def main() -> int:
         n_ctx=args.ctx_size,
         n_threads=args.threads,
         n_gpu_layers=0 if args.cpu else args.gpu_layers,
+        n_batch=512,
+        n_ubatch=512,
+        offload_kqv=True,
+        # gf 驱动上 Flash Attention 会产生乱码，必须关闭。
+        flash_attn=False,
         verbose=args.verbose,
     )
     result = llm.create_chat_completion(

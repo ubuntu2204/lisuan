@@ -14,7 +14,7 @@
 | 上下文长度 | 16384 tokens |
 | 默认最大输出 | 16384 tokens |
 | CPU 线程 | 16 |
-| GPU 层数 | 40/49，其余层使用 CPU/内存 |
+| GPU 层数 | 49/49（全部层） |
 
 默认模型已切换为 Ollama 仓库中的 **DeepSeek R1 Distill Qwen 14B Abliterated v2**。项目通过符号链接直接使用 Ollama 已下载的 GGUF，不重复占用约 9 GB 磁盘空间；推理仍由现有 llama-cpp-python Vulkan 后端完成。
 
@@ -203,33 +203,37 @@ http://192.168.0.22:8000
 - 设置 `VK_DRIVER_FILES` 和 `VK_ICD_FILENAMES` 为砺算 ICD：
   `/usr/share/vulkan/icd.d/gf_icd.x86_64.json`
 - 设置 `GGML_VK_DISABLE_F16=1`
-- 设置 `n_gpu_layers=40`，将 40/49 层卸载到 GPU，其余层及对应 KV Cache 使用 CPU/内存
+- 设置 `n_gpu_layers=49`，将全部 49 层卸载到 GPU
+- 设置 `n_batch=512`、`n_ubatch=512`、`offload_kqv=True`
+- 保持 F16 KV Cache；关闭 Flash Attention（gf 驱动上会产生乱码）
 - 默认 `n_ctx=16384`、`n_threads=16`，最大输出 16384 tokens
 
 ### 为什么禁用 FP16
 
 砺算 gf 22.0.4 的 Vulkan FP16 路径在 llama.cpp 中会产生错误输出。禁用 FP16 后，GPU 推理结果与 CPU 推理结果一致。
 
-## 长输出与混合推理（2026-11-30）
+## 长输出与全 GPU 加速（2026-11-30）
 
-本机配置为 Hygon C86-4G（16 线程）、约 15 GiB 内存和约 12 GiB 显存。为兼顾输出长度与速度，默认采用 CPU/GPU 混合推理：
+本机配置为 Hygon C86-4G（16 线程）、约 15 GiB 内存和砺算显卡。默认将全部 49 层模型放到 GPU，配合 16K F16 KV Cache，避免 CPU/GPU 分层带来的生成开销：
 
 | 项目 | 默认值 |
 | --- | ---: |
 | 上下文 | 16384 tokens |
 | 默认最大输出 | 16384 tokens |
 | 网页/API 最大输出 | 16384 tokens |
-| GPU 层数 | 40/49 |
+| GPU 层数 | 49/49 |
 | CPU 线程 | 16 |
-| GPU 模型缓冲区 | 6688 MiB |
-| GPU KV Cache | 2496 MiB |
-| GPU 计算缓冲区 | 1426 MiB |
-| CPU 模型缓冲区 | 1878 MiB |
-| CPU KV Cache | 576 MiB |
+| GPU 模型缓冲区 | 8148 MiB |
+| GPU KV Cache | 3072 MiB（F16） |
+| GPU 计算缓冲区 | 2640 MiB |
+| GPU Host 计算缓冲区 | 76 MiB |
+| CPU 映射模型缓冲区 | 418 MiB |
 
-16K 混合配置实测生成约 3.72 tokens/s；32K 配置虽可运行，但速度降至约 1.69 tokens/s，因此默认选择 16K。接近 16K 的长输出可能需要约一小时，建议普通任务通过命令行或 API 按需降低输出上限。
+优化前 40/49 层混合推理实测约 3.72 tokens/s；全 GPU 配置实测约 11.0 tokens/s，提升约 3 倍。512 tokens 写作测试生成 498 tokens，耗时约 45.3 秒，输出内容完整连贯。
 
-验证结果：`/health` 返回 16384 上下文、16384 默认输出、40 GPU 层和 16 线程；`max_tokens=4096` 的非流式和 SSE 流式请求均成功，`max_tokens=16385` 返回 400。运行进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 llvmpipe。
+Flash Attention 与 Q8 KV Cache 组合虽然能达到约 9.5 tokens/s，但在 gf 驱动上会产生乱码，因此默认关闭；仅量化 K Cache 收益有限，也未采用。
+
+验证结果：`/health` 返回 16384 上下文、16384 默认输出、49 GPU 层和 16 线程；优化后网页服务实测生成约 10.88 tokens/s，256 tokens 总耗时约 35.5 秒（含约 11.8 秒提示词处理）。`max_tokens=4096` 的非流式和 SSE 流式请求均成功，`max_tokens=16385` 返回 400。运行进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 llvmpipe。
 
 ## 验证结果
 

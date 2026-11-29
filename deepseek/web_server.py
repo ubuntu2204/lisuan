@@ -264,7 +264,7 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="局域网网页版 DeepSeek（默认 abliterated 14B + Vulkan）")
+    parser = argparse.ArgumentParser(description="局域网网页版 DeepSeek（默认全 GPU + Vulkan）")
     parser.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0")
     parser.add_argument(
         "--allow-network",
@@ -282,7 +282,7 @@ def main() -> int:
     )
     parser.add_argument("--ctx-size", type=positive_int, default=16384, help="上下文长度，默认 16384")
     parser.add_argument("--threads", type=positive_int, default=16, help="CPU 线程数，默认 16")
-    parser.add_argument("--gpu-layers", type=int, default=40, help="卸载到 GPU 的层数，其余层使用 CPU/内存")
+    parser.add_argument("--gpu-layers", type=int, default=49, help="卸载到 GPU 的层数，默认 49（全部层）")
     parser.add_argument("--api-key", default=os.environ.get("DEEPSEEK_API_KEY"), help="可选访问密钥")
     parser.add_argument("--preset", choices=PRESETS, default="copywriting", help="场景预设，默认 copywriting")
     parser.add_argument("--system-prompt", help="自定义系统提示词，覆盖场景预设")
@@ -330,6 +330,11 @@ def main() -> int:
         n_ctx=args.ctx_size,
         n_threads=args.threads,
         n_gpu_layers=0 if args.cpu else args.gpu_layers,
+        n_batch=512,
+        n_ubatch=512,
+        offload_kqv=True,
+        # gf 驱动上 Flash Attention 会产生乱码，必须关闭。
+        flash_attn=False,
         verbose=True,
     )
 
