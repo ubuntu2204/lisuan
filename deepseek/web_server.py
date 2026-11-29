@@ -3,6 +3,7 @@
 
 import argparse
 import hmac
+import ipaddress
 import json
 import os
 import socket
@@ -15,10 +16,23 @@ from urllib.parse import urlparse
 
 from presets import PRESETS, get_preset
 
-DEFAULT_MODEL = Path(__file__).with_name("models") / "DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf"
+DEFAULT_MODEL_NAME = "huihui_ai/deepseek-r1-abliterated:14b"
+DEFAULT_MODEL = Path(__file__).with_name("models") / "huihui_ai-deepseek-r1-abliterated-14b.gguf"
 INDEX_FILE = Path(__file__).with_name("index.html")
 GF_ICD = Path("/usr/share/vulkan/icd.d/gf_icd.x86_64.json")
 MAX_REQUEST_BYTES = 1024 * 1024
+DEFAULT_ALLOWED_NETWORK = ipaddress.ip_network("192.168.0.0/24")
+
+
+def network_cidr(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    try:
+        return ipaddress.ip_network(value, strict=False)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"无效网段：{value}") from exc
+
+
+def parse_allowed_networks(values: list[str]) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    return tuple(network_cidr(value) for value in values)
 
 
 def positive_int(value: str) -> int:
@@ -38,7 +52,9 @@ def lan_address() -> str:
 
 
 def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str | None,
-                  preset: dict):
+                  preset: dict,
+                  allowed_networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] =
+                  (DEFAULT_ALLOWED_NETWORK,)):
     inference_lock = threading.Lock()
     index_html = INDEX_FILE.read_bytes()
 
@@ -56,6 +72,21 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+
+        def _network_authorized(self) -> bool:
+            try:
+                address = ipaddress.ip_address(self.client_address[0])
+            except ValueError:
+                return False
+            if address.is_loopback:
+                return True
+            return any(address in network for network in allowed_networks)
+
+        def _require_allowed_network(self) -> bool:
+            if self._network_authorized():
+                return True
+            self._send_json(403, {"error": "客户端网段不允许访问"})
+            return False
 
         def _authorized(self) -> bool:
             if not api_key:
@@ -90,6 +121,8 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
             return validated
 
         def do_OPTIONS(self) -> None:
+            if not self._require_allowed_network():
+                return
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -98,6 +131,8 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
             self.end_headers()
 
         def do_GET(self) -> None:
+            if not self._require_allowed_network():
+                return
             path = urlparse(self.path).path
             if path in {"/", "/index.html"}:
                 self.send_response(200)
@@ -138,6 +173,8 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
             self._send_json(404, {"error": "页面不存在"})
 
         def do_POST(self) -> None:
+            if not self._require_allowed_network():
+                return
             path = urlparse(self.path).path
             if path not in {"/api/chat", "/v1/chat/completions"}:
                 self._send_json(404, {"error": "接口不存在"})
@@ -174,6 +211,7 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
                         temperature=temperature,
                         top_p=preset["top_p"],
                     )
+                    result["model"] = model_name
                 self._send_json(200, result)
             except Exception as exc:
                 traceback.print_exc()
@@ -223,15 +261,21 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="局域网网页版 DeepSeek（默认 14B + Vulkan）")
+    parser = argparse.ArgumentParser(description="局域网网页版 DeepSeek（默认 abliterated 14B + Vulkan）")
     parser.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0")
+    parser.add_argument(
+        "--allow-network",
+        action="append",
+        metavar="CIDR",
+        help="允许访问的网段，可重复指定；默认 192.168.0.0/24，本机回环始终允许",
+    )
     parser.add_argument("--port", type=positive_int, default=8000, help="监听端口，默认 8000")
     parser.add_argument(
         "--model-path",
         type=Path,
         default=DEFAULT_MODEL,
         metavar="PATH",
-        help="GGUF 模型路径，默认 14B Q4_K_M",
+        help="GGUF 模型路径，默认 huihui_ai/deepseek-r1-abliterated:14b",
     )
     parser.add_argument("--ctx-size", type=positive_int, default=4096, help="上下文长度")
     parser.add_argument("--threads", type=positive_int, default=4, help="CPU 线程数")
@@ -242,6 +286,7 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, help="默认采样温度")
     parser.add_argument("--cpu", action="store_true", help="强制使用 CPU")
     args = parser.parse_args()
+    allowed_networks = parse_allowed_networks(args.allow_network or [str(DEFAULT_ALLOWED_NETWORK)])
 
     preset = get_preset(args.preset)
     preset["name"] = args.preset
@@ -281,7 +326,10 @@ def main() -> int:
         verbose=True,
     )
 
-    handler = create_handler(llm, model_path.name, args.ctx_size, backend, args.api_key, preset)
+    handler = create_handler(
+        llm, DEFAULT_MODEL_NAME if model_path == DEFAULT_MODEL else model_path.name,
+        args.ctx_size, backend, args.api_key, preset, allowed_networks
+    )
     server = ThreadingHTTPServer((args.host, args.port), handler)
     server.daemon_threads = True
     server.llm = llm
@@ -290,10 +338,11 @@ def main() -> int:
     print("\n模型加载完成，网页服务已启动：", flush=True)
     print(f"  本机：http://127.0.0.1:{args.port}", flush=True)
     print(f"  局域网：http://{address}:{args.port}", flush=True)
+    print(f"  允许网段：{', '.join(str(network) for network in allowed_networks)}；本机回环始终允许", flush=True)
     if args.api_key:
         print("  访问密钥：已启用（网页右上角输入）", flush=True)
     elif args.host not in {"127.0.0.1", "localhost", "::1"}:
-        print("  警告：当前未设置 API Key，同一局域网内可访问服务。", flush=True)
+        print("  警告：当前未设置 API Key，允许网段内的设备均可访问服务。", flush=True)
     print("按 Ctrl+C 停止服务。\n", flush=True)
 
     try:

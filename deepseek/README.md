@@ -2,19 +2,19 @@
 
 本目录存放可在砺算 7G100 上离线运行的 DeepSeek 蒸馏模型、启动脚本和验证记录。
 
-## 默认模型（7B）
+## 默认模型
 
 | 项目 | 配置 |
 | --- | --- |
-| 模型 | DeepSeek-R1-Distill-Qwen-7B |
+| 模型 | `huihui_ai/deepseek-r1-abliterated:14b` |
 | 量化格式 | Q4_K_M（4-bit） |
-| 文件 | `models/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf` |
+| 文件 | `models/huihui_ai-deepseek-r1-abliterated-14b.gguf` |
 | 推理引擎 | llama-cpp-python 0.3.38 |
 | 默认后端 | Vulkan / 砺算 7G100 |
 | 上下文长度 | 4096 tokens |
 | CPU 线程 | 4 |
 
-说明：本目录默认安装的是 **DeepSeek R1 蒸馏版 7B**，不是参数量更大的 DeepSeek Flash。选择该模型是为了适配本机 16 GiB 内存并完成实际推理验证。另已下载 14B Q4_K_M 作为可选模型，通过 `--model-path` 选择，不改变默认值。
+默认模型已切换为 Ollama 仓库中的 **DeepSeek R1 Distill Qwen 14B Abliterated v2**。项目通过符号链接直接使用 Ollama 已下载的 GGUF，不重复占用约 9 GB 磁盘空间；推理仍由现有 llama-cpp-python Vulkan 后端完成。
 
 ## 目录结构
 
@@ -22,13 +22,15 @@
 deepseek/
 ├── README.md
 ├── index.html
+├── presets.py
 ├── run-deepseek.sh
 ├── run-deepseek.py
 ├── serve-deepseek.sh
 ├── web_server.py
 ├── models/
 │   ├── DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf
-│   └── DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf
+│   ├── DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf
+│   └── huihui_ai-deepseek-r1-abliterated-14b.gguf -> Ollama blob
 ├── src/
 │   └── llama_cpp_python-0.3.38/
 └── build/
@@ -55,12 +57,12 @@ deepseek/
 常用参数：
 
 ```bash
-# 使用 14B 模型，并显式设置 4096 上下文
+# 使用旧版 14B 模型，并显式设置 4096 上下文
 ./deepseek/run-deepseek.sh '用一句话介绍你自己' \
   --model-path deepseek/models/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf \
   --ctx-size 4096
 
-# 只调整上下文长度；模型路径省略时仍使用默认 7B
+# 只调整上下文长度；模型路径省略时使用默认 abliterated 14B
 ./deepseek/run-deepseek.sh '你好' --ctx-size 2048
 
 # 限制最大生成长度
@@ -75,7 +77,7 @@ deepseek/
 
 ## 局域网网页访问
 
-网页服务默认加载 **14B Q4_K_M**，监听 `0.0.0.0:8000`，无需安装 FastAPI、Uvicorn 或其他额外依赖。
+网页服务默认加载 **huihui_ai/deepseek-r1-abliterated:14b**，使用 **文案写作** 场景，监听 `0.0.0.0:8000`，仅允许 `192.168.0.0/24` 网段和本机回环访问，无需安装 FastAPI、Uvicorn 或其他额外依赖。
 
 启动：
 
@@ -89,7 +91,7 @@ deepseek/
 http://192.168.0.22:8000
 ```
 
-同一局域网内的手机、电脑或其他设备可通过该地址打开聊天页面。页面支持多轮对话、流式输出、最大输出长度和温度调整，全部资源均在本地，不依赖外部 CDN。
+同一 `192.168.0.0/24` 局域网内的手机、电脑或其他设备可通过该地址打开聊天页面。页面支持多轮对话、流式输出、最大输出长度和温度调整，全部资源均在本地，不依赖外部 CDN。
 
 常用参数：
 
@@ -97,7 +99,14 @@ http://192.168.0.22:8000
 # 更换端口
 ./deepseek/serve-deepseek.sh --port 8080
 
-# 改用默认 7B 模型
+# 更换允许访问的网段（可重复指定）
+./deepseek/serve-deepseek.sh --allow-network 192.168.1.0/24
+
+# 显式指定默认模型（省略时相同）
+./deepseek/serve-deepseek.sh \
+  --model-path deepseek/models/huihui_ai-deepseek-r1-abliterated-14b.gguf
+
+# 改用旧版 7B 模型
 ./deepseek/serve-deepseek.sh \
   --model-path deepseek/models/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf
 
@@ -123,7 +132,7 @@ http://192.168.0.22:8000
 | `POST /v1/chat/completions` | OpenAI 兼容聊天接口 |
 | `GET /v1/models` | OpenAI 兼容模型列表 |
 
-安全说明：默认 HTTP 服务没有传输加密，仅应在可信局域网中使用，不要直接映射到公网。共享网络建议设置 `--api-key`，并通过系统防火墙限制 8000 端口。服务以前台方式运行，按 `Ctrl+C` 停止。
+安全说明：服务按 TCP 连接的真实客户端 IP 限制网段，不信任 `X-Forwarded-For` 等转发头；本机回环始终允许。默认 HTTP 服务没有传输加密，仅应在可信局域网中使用，不要直接映射到公网。共享网络建议设置 `--api-key`，并通过系统防火墙限制 8000 端口。服务以前台方式运行，按 `Ctrl+C` 停止。
 
 ### 网页服务验证结果（2026-11-29）
 
@@ -133,6 +142,54 @@ http://192.168.0.22:8000
 - 服务常驻时实测显存约 `10.041 GiB`，低于 12 GiB 总量。
 - OpenAI 兼容非流式接口返回 `chat.completion`，流式接口正确输出 SSE 并以 `[DONE]` 结束。
 - 浏览器实际发送“只回复：浏览器验证成功”，流式生成最终回复“浏览器验证成功。”，控制台无错误或警告。
+- 网段控制已验证：本机回环和 `192.168.0.22` 返回 200，`192.168.1.1`、`10.0.0.1` 判定为拒绝，GET/POST/OPTIONS 的拒绝路径返回 403，无效 CIDR 在加载模型前被拒绝。
+
+### 默认模型切换（2026-11-30）
+
+- 默认模型：`huihui_ai/deepseek-r1-abliterated:14b`，GGUF 内部名称为 `DeepSeek R1 Distill Qwen 14B Abliterated v2`。
+- 模型来源：Ollama 已下载 blob `sha256-38b5e20078675a1e3040eced1859e432b423ec732c42f5dab03b0a8ae7ba1bdd`，通过 `models/huihui_ai-deepseek-r1-abliterated-14b.gguf` 符号链接引用。
+- Ollama 服务直接推理实测为 `100% CPU`；本项目继续使用 llama-cpp-python 的砺算 Vulkan 后端，避免退回 CPU。
+- GGUF 兼容性测试通过：4096 上下文，15 次生成约 10.58 tokens/s，日志确认 `Vulkan0` 计算缓冲区。
+- 网页服务复测通过：`/health` 与 `/v1/models` 返回 `huihui_ai/deepseek-r1-abliterated:14b`，OpenAI 兼容非流式响应也返回同一模型名；SSE 流式输出以 `[DONE]` 正常结束。
+- 复测进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 `libvulkan_lvp.so` 或 `libLLVM`；日志确认 `49/49 layers offloaded to GPU`。
+- 若 Ollama 模型被清理，重新执行 `ollama pull huihui_ai/deepseek-r1-abliterated:14b`，并确认上述符号链接目标存在。
+
+## 场景预设
+
+场景定义集中在 `presets.py`，网页服务和命令行入口共用。
+
+| 预设 | 默认温度 | 默认最大输出 | 网页显示 |
+| --- | ---: | ---: | --- |
+| `general` | 0.6 | 256 tokens | 通用助手，显示推理过程 |
+| `copywriting` | 0.8 | 1024 tokens | 文案写作，只显示最终文案 |
+
+`copywriting` 会注入中文文案策划系统提示词，要求模型识别受众、渠道、卖点和语气；信息不足时先提出关键问题，否则直接输出可用文案。网页会在流式输出中隐藏 `<think>...</think>`，避免思考过程遮挡正文。API 响应仍保留完整内容，便于其他客户端自行决定是否展示推理过程。
+
+网页服务默认使用文案场景，也可显式切换或覆盖参数：
+
+```bash
+# 文案写作（默认）
+./deepseek/serve-deepseek.sh --preset copywriting
+
+# 通用助手
+./deepseek/serve-deepseek.sh --preset general
+
+# 提高文案创作的输出预算和温度
+./deepseek/serve-deepseek.sh --preset copywriting --max-tokens 1280 --temperature 0.9
+
+# 自定义系统提示词
+./deepseek/serve-deepseek.sh --preset copywriting \
+  --system-prompt '你是一名专业电商文案策划，默认输出3个版本。'
+```
+
+命令行入口默认仍是通用场景，使用文案预设的方式：
+
+```bash
+./deepseek/run-deepseek.sh '为一款手冲咖啡写3条小红书标题' \
+  --preset copywriting --max-tokens 1024 --temperature 0.8
+```
+
+实测提示：14B 推理模型生成短文案时仍可能先消耗数百 tokens 思考，因此文案预设将默认输出上限设为 1024；512 tokens 曾出现思考未结束、正文被截断的情况。
 
 ## GPU 加速配置
 

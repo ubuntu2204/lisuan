@@ -7,7 +7,7 @@ from pathlib import Path
 
 from presets import PRESETS, get_preset
 
-DEFAULT_MODEL = Path(__file__).with_name("models") / "DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
+DEFAULT_MODEL = Path(__file__).with_name("models") / "huihui_ai-deepseek-r1-abliterated-14b.gguf"
 GF_ICD = Path("/usr/share/vulkan/icd.d/gf_icd.x86_64.json")
 
 
@@ -19,7 +19,7 @@ def main() -> int:
         type=Path,
         default=DEFAULT_MODEL,
         metavar="PATH",
-        help="GGUF 模型路径（默认使用 7B Q4_K_M 模型）",
+        help="GGUF 模型路径（默认 huihui_ai/deepseek-r1-abliterated:14b）",
     )
     parser.add_argument("--cpu", action="store_true", help="强制使用 CPU")
     parser.add_argument("--preset", choices=PRESETS, default="general", help="场景预设，默认 general")
