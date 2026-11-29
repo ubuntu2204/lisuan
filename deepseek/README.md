@@ -12,7 +12,7 @@
 | 推理引擎 | llama-cpp-python 0.3.38 |
 | 默认后端 | Vulkan / 砺算 7G100 |
 | 上下文长度 | 16384 tokens |
-| 默认最大输出 | 15360 tokens |
+| 默认最大输出 | 16384 tokens |
 | CPU 线程 | 16 |
 | GPU 层数 | 40/49，其余层使用 CPU/内存 |
 
@@ -64,8 +64,8 @@ deepseek/
   --model-path deepseek/models/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf \
   --ctx-size 4096 --max-tokens 2048
 
-# 只调整上下文长度时，同时降低输出上限
-./deepseek/run-deepseek.sh '你好' --ctx-size 2048 --max-tokens 1024
+# 只调整上下文长度时，最大输出自动等于上下文长度
+./deepseek/run-deepseek.sh '你好' --ctx-size 2048
 
 # 限制最大生成长度
 ./deepseek/run-deepseek.sh '写一首短诗' --max-tokens 128
@@ -115,8 +115,8 @@ http://192.168.0.22:8000
 # 默认即为 16K 上下文、16 线程、40 层 GPU
 ./deepseek/serve-deepseek.sh --ctx-size 16384 --threads 16 --gpu-layers 40
 
-# 较小上下文需同步降低最大输出
-./deepseek/serve-deepseek.sh --ctx-size 4096 --max-tokens 2048
+# 较小上下文的最大输出自动等于上下文长度
+./deepseek/serve-deepseek.sh --ctx-size 4096
 
 # 启用访问密钥（推荐用于共享局域网）
 ./deepseek/serve-deepseek.sh --api-key '请替换为足够长的随机密钥'
@@ -165,8 +165,8 @@ http://192.168.0.22:8000
 
 | 预设 | 默认温度 | 默认最大输出 | 网页显示 |
 | --- | ---: | ---: | --- |
-| `general` | 0.6 | 15360 tokens | 通用助手，显示推理过程 |
-| `copywriting` | 0.8 | 15360 tokens | 文案写作，只显示最终文案 |
+| `general` | 0.6 | 16384 tokens | 通用助手，显示推理过程 |
+| `copywriting` | 0.8 | 16384 tokens | 文案写作，只显示最终文案 |
 
 `copywriting` 会注入中文文案策划系统提示词，要求模型识别受众、渠道、卖点和语气；信息不足时先提出关键问题，否则直接输出可用文案。网页会在流式输出中隐藏 `<think>...</think>`，避免思考过程遮挡正文。API 响应仍保留完整内容，便于其他客户端自行决定是否展示推理过程。
 
@@ -194,7 +194,7 @@ http://192.168.0.22:8000
   --preset copywriting --max-tokens 1024 --temperature 0.8
 ```
 
-实测提示：14B 推理模型生成短文案时仍可能先消耗数百 tokens 思考。默认输出上限已提高到 15360 tokens，避免长回答被提前截断；网页和 API 最大允许 16384 tokens。
+实测提示：14B 推理模型生成短文案时仍可能先消耗数百 tokens 思考。默认最大输出固定等于上下文长度（当前 16384 tokens），网页不再提供修改入口；命令行和 API 仍可按需显式降低。
 
 ## GPU 加速配置
 
@@ -217,7 +217,7 @@ http://192.168.0.22:8000
 | 项目 | 默认值 |
 | --- | ---: |
 | 上下文 | 16384 tokens |
-| 默认最大输出 | 15360 tokens |
+| 默认最大输出 | 16384 tokens |
 | 网页/API 最大输出 | 16384 tokens |
 | GPU 层数 | 40/49 |
 | CPU 线程 | 16 |
@@ -227,9 +227,9 @@ http://192.168.0.22:8000
 | CPU 模型缓冲区 | 1878 MiB |
 | CPU KV Cache | 576 MiB |
 
-16K 混合配置实测生成约 3.72 tokens/s；32K 配置虽可运行，但速度降至约 1.69 tokens/s，因此默认选择 16K。接近 16K 的长输出可能需要约一小时，建议普通任务按需降低“最大输出”。
+16K 混合配置实测生成约 3.72 tokens/s；32K 配置虽可运行，但速度降至约 1.69 tokens/s，因此默认选择 16K。接近 16K 的长输出可能需要约一小时，建议普通任务通过命令行或 API 按需降低输出上限。
 
-验证结果：`/health` 返回 16384 上下文、15360 默认输出、40 GPU 层和 16 线程；`max_tokens=4096` 的非流式和 SSE 流式请求均成功，`max_tokens=16385` 返回 400。运行进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 llvmpipe。
+验证结果：`/health` 返回 16384 上下文、16384 默认输出、40 GPU 层和 16 线程；`max_tokens=4096` 的非流式和 SSE 流式请求均成功，`max_tokens=16385` 返回 400。运行进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 llvmpipe。
 
 ## 验证结果
 

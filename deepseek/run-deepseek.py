@@ -24,7 +24,7 @@ def main() -> int:
     parser.add_argument("--cpu", action="store_true", help="强制使用 CPU")
     parser.add_argument("--preset", choices=PRESETS, default="general", help="场景预设，默认 general")
     parser.add_argument("--system-prompt", help="自定义系统提示词，覆盖场景预设")
-    parser.add_argument("--max-tokens", type=int, help="最大生成长度，默认使用场景预设")
+    parser.add_argument("--max-tokens", type=int, help="最大生成长度，默认等于上下文长度")
     parser.add_argument("--temperature", type=float, help="采样温度，默认使用场景预设")
     parser.add_argument("--ctx-size", type=int, default=16384)
     parser.add_argument("--threads", type=int, default=16)
@@ -33,7 +33,7 @@ def main() -> int:
     args = parser.parse_args()
 
     preset = get_preset(args.preset)
-    max_tokens = preset["max_tokens"] if args.max_tokens is None else args.max_tokens
+    max_tokens = args.ctx_size if args.max_tokens is None else args.max_tokens
     temperature = preset["temperature"] if args.temperature is None else args.temperature
     system_prompt = preset["system_prompt"] if args.system_prompt is None else args.system_prompt
     if max_tokens <= 0:

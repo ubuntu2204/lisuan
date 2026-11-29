@@ -247,9 +247,6 @@
       <textarea id="prompt" placeholder="输入文案需求，例如：为一款手冲咖啡写 3 条小红书标题…" autofocus></textarea>
       <div class="controls">
         <div class="options">
-          <label>最大输出
-            <input id="max-tokens" type="number" min="1" max="16384" value="15360">
-          </label>
           <label>温度
             <input id="temperature" type="range" min="0" max="2" step="0.1" value="0.8">
             <span id="temperature-value">0.8</span>
@@ -284,7 +281,6 @@
     const statusEl = document.getElementById('status');
     const modelLabel = document.getElementById('model-label');
     const errorEl = document.getElementById('error');
-    const maxTokensEl = document.getElementById('max-tokens');
     const temperatureEl = document.getElementById('temperature');
     const temperatureValue = document.getElementById('temperature-value');
     const keyDialog = document.getElementById('key-dialog');
@@ -361,9 +357,7 @@
         modelLabel.textContent = `${data.preset_label} · ${data.model} · ${data.context} tokens · ${data.backend}`;
         modelLabel.title = data.model;
         showReasoning = data.show_reasoning !== false;
-        maxTokensEl.max = data.max_output_tokens || data.context;
         if (!defaultsLoaded) {
-          maxTokensEl.value = data.default_max_tokens;
           temperatureEl.value = data.default_temperature;
           temperatureValue.textContent = data.default_temperature;
           defaultsLoaded = true;
@@ -413,7 +407,6 @@
           },
           body: JSON.stringify({
             messages: messages.slice(0, -1),
-            max_tokens: Number(maxTokensEl.value),
             temperature: Number(temperatureEl.value),
             stream: true
           })

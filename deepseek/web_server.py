@@ -286,7 +286,7 @@ def main() -> int:
     parser.add_argument("--api-key", default=os.environ.get("DEEPSEEK_API_KEY"), help="可选访问密钥")
     parser.add_argument("--preset", choices=PRESETS, default="copywriting", help="场景预设，默认 copywriting")
     parser.add_argument("--system-prompt", help="自定义系统提示词，覆盖场景预设")
-    parser.add_argument("--max-tokens", type=positive_int, help="默认最大输出长度")
+    parser.add_argument("--max-tokens", type=positive_int, help="默认最大输出长度，默认等于上下文长度")
     parser.add_argument("--temperature", type=float, help="默认采样温度")
     parser.add_argument("--cpu", action="store_true", help="强制使用 CPU")
     args = parser.parse_args()
@@ -296,6 +296,7 @@ def main() -> int:
     preset["name"] = args.preset
     if args.system_prompt is not None:
         preset["system_prompt"] = args.system_prompt
+    preset["max_tokens"] = args.ctx_size
     if args.max_tokens is not None:
         if args.max_tokens > args.ctx_size:
             parser.error("max-tokens 不能超过 ctx-size")
