@@ -8,7 +8,7 @@ PRESETS = {
             "信息不足时先提出关键问题，不要编造事实。"
         ),
         "temperature": 0.6,
-        "max_tokens": 256,
+        "max_tokens": 15360,
         "top_p": 0.95,
         "show_reasoning": True,
     },
@@ -24,7 +24,7 @@ PRESETS = {
             "5. 默认使用简体中文，保留用户指定的平台风格和字数限制。"
         ),
         "temperature": 0.8,
-        "max_tokens": 1024,
+        "max_tokens": 15360,
         "top_p": 0.95,
         "show_reasoning": False,
     },

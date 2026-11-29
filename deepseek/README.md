@@ -11,8 +11,10 @@
 | 文件 | `models/huihui_ai-deepseek-r1-abliterated-14b.gguf` |
 | 推理引擎 | llama-cpp-python 0.3.38 |
 | 默认后端 | Vulkan / 砺算 7G100 |
-| 上下文长度 | 4096 tokens |
-| CPU 线程 | 4 |
+| 上下文长度 | 16384 tokens |
+| 默认最大输出 | 15360 tokens |
+| CPU 线程 | 16 |
+| GPU 层数 | 40/49，其余层使用 CPU/内存 |
 
 默认模型已切换为 Ollama 仓库中的 **DeepSeek R1 Distill Qwen 14B Abliterated v2**。项目通过符号链接直接使用 Ollama 已下载的 GGUF，不重复占用约 9 GB 磁盘空间；推理仍由现有 llama-cpp-python Vulkan 后端完成。
 
@@ -57,13 +59,13 @@ deepseek/
 常用参数：
 
 ```bash
-# 使用旧版 14B 模型，并显式设置 4096 上下文
+# 使用旧版 14B 模型，并显式设置 4096 上下文和输出上限
 ./deepseek/run-deepseek.sh '用一句话介绍你自己' \
   --model-path deepseek/models/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf \
-  --ctx-size 4096
+  --ctx-size 4096 --max-tokens 2048
 
-# 只调整上下文长度；模型路径省略时使用默认 abliterated 14B
-./deepseek/run-deepseek.sh '你好' --ctx-size 2048
+# 只调整上下文长度时，同时降低输出上限
+./deepseek/run-deepseek.sh '你好' --ctx-size 2048 --max-tokens 1024
 
 # 限制最大生成长度
 ./deepseek/run-deepseek.sh '写一首短诗' --max-tokens 128
@@ -110,8 +112,11 @@ http://192.168.0.22:8000
 ./deepseek/serve-deepseek.sh \
   --model-path deepseek/models/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf
 
-# 调整上下文与 CPU 线程数
-./deepseek/serve-deepseek.sh --ctx-size 4096 --threads 4
+# 默认即为 16K 上下文、16 线程、40 层 GPU
+./deepseek/serve-deepseek.sh --ctx-size 16384 --threads 16 --gpu-layers 40
+
+# 较小上下文需同步降低最大输出
+./deepseek/serve-deepseek.sh --ctx-size 4096 --max-tokens 2048
 
 # 启用访问密钥（推荐用于共享局域网）
 ./deepseek/serve-deepseek.sh --api-key '请替换为足够长的随机密钥'
@@ -151,7 +156,7 @@ http://192.168.0.22:8000
 - Ollama 服务直接推理实测为 `100% CPU`；本项目继续使用 llama-cpp-python 的砺算 Vulkan 后端，避免退回 CPU。
 - GGUF 兼容性测试通过：4096 上下文，15 次生成约 10.58 tokens/s，日志确认 `Vulkan0` 计算缓冲区。
 - 网页服务复测通过：`/health` 与 `/v1/models` 返回 `huihui_ai/deepseek-r1-abliterated:14b`，OpenAI 兼容非流式响应也返回同一模型名；SSE 流式输出以 `[DONE]` 正常结束。
-- 复测进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 `libvulkan_lvp.so` 或 `libLLVM`；日志确认 `49/49 layers offloaded to GPU`。
+- 切换模型时（4096 上下文、全 GPU）复测进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 `libvulkan_lvp.so` 或 `libLLVM`；日志确认 `49/49 layers offloaded to GPU`。
 - 若 Ollama 模型被清理，重新执行 `ollama pull huihui_ai/deepseek-r1-abliterated:14b`，并确认上述符号链接目标存在。
 
 ## 场景预设
@@ -160,8 +165,8 @@ http://192.168.0.22:8000
 
 | 预设 | 默认温度 | 默认最大输出 | 网页显示 |
 | --- | ---: | ---: | --- |
-| `general` | 0.6 | 256 tokens | 通用助手，显示推理过程 |
-| `copywriting` | 0.8 | 1024 tokens | 文案写作，只显示最终文案 |
+| `general` | 0.6 | 15360 tokens | 通用助手，显示推理过程 |
+| `copywriting` | 0.8 | 15360 tokens | 文案写作，只显示最终文案 |
 
 `copywriting` 会注入中文文案策划系统提示词，要求模型识别受众、渠道、卖点和语气；信息不足时先提出关键问题，否则直接输出可用文案。网页会在流式输出中隐藏 `<think>...</think>`，避免思考过程遮挡正文。API 响应仍保留完整内容，便于其他客户端自行决定是否展示推理过程。
 
@@ -189,7 +194,7 @@ http://192.168.0.22:8000
   --preset copywriting --max-tokens 1024 --temperature 0.8
 ```
 
-实测提示：14B 推理模型生成短文案时仍可能先消耗数百 tokens 思考，因此文案预设将默认输出上限设为 1024；512 tokens 曾出现思考未结束、正文被截断的情况。
+实测提示：14B 推理模型生成短文案时仍可能先消耗数百 tokens 思考。默认输出上限已提高到 15360 tokens，避免长回答被提前截断；网页和 API 最大允许 16384 tokens。
 
 ## GPU 加速配置
 
@@ -198,11 +203,33 @@ http://192.168.0.22:8000
 - 设置 `VK_DRIVER_FILES` 和 `VK_ICD_FILENAMES` 为砺算 ICD：
   `/usr/share/vulkan/icd.d/gf_icd.x86_64.json`
 - 设置 `GGML_VK_DISABLE_F16=1`
-- 设置 `n_gpu_layers=99`，尽可能将全部模型层卸载到 GPU
+- 设置 `n_gpu_layers=40`，将 40/49 层卸载到 GPU，其余层及对应 KV Cache 使用 CPU/内存
+- 默认 `n_ctx=16384`、`n_threads=16`，最大输出 16384 tokens
 
 ### 为什么禁用 FP16
 
 砺算 gf 22.0.4 的 Vulkan FP16 路径在 llama.cpp 中会产生错误输出。禁用 FP16 后，GPU 推理结果与 CPU 推理结果一致。
+
+## 长输出与混合推理（2026-11-30）
+
+本机配置为 Hygon C86-4G（16 线程）、约 15 GiB 内存和约 12 GiB 显存。为兼顾输出长度与速度，默认采用 CPU/GPU 混合推理：
+
+| 项目 | 默认值 |
+| --- | ---: |
+| 上下文 | 16384 tokens |
+| 默认最大输出 | 15360 tokens |
+| 网页/API 最大输出 | 16384 tokens |
+| GPU 层数 | 40/49 |
+| CPU 线程 | 16 |
+| GPU 模型缓冲区 | 6688 MiB |
+| GPU KV Cache | 2496 MiB |
+| GPU 计算缓冲区 | 1426 MiB |
+| CPU 模型缓冲区 | 1878 MiB |
+| CPU KV Cache | 576 MiB |
+
+16K 混合配置实测生成约 3.72 tokens/s；32K 配置虽可运行，但速度降至约 1.69 tokens/s，因此默认选择 16K。接近 16K 的长输出可能需要约一小时，建议普通任务按需降低“最大输出”。
+
+验证结果：`/health` 返回 16384 上下文、15360 默认输出、40 GPU 层和 16 线程；`max_tokens=4096` 的非流式和 SSE 流式请求均成功，`max_tokens=16385` 返回 400。运行进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 llvmpipe。
 
 ## 验证结果
 

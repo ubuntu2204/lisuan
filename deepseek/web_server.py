@@ -151,6 +151,9 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
                     "preset": preset["name"],
                     "preset_label": preset["label"],
                     "default_max_tokens": preset["max_tokens"],
+                    "max_output_tokens": n_ctx,
+                    "gpu_layers": getattr(self.server, "gpu_layers", 0),
+                    "threads": getattr(self.server, "threads", 0),
                     "default_temperature": preset["temperature"],
                     "show_reasoning": preset["show_reasoning"],
                     "busy": inference_lock.locked(),
@@ -188,8 +191,8 @@ def create_handler(llm, model_name: str, n_ctx: int, backend: str, api_key: str 
                 messages.insert(0, {"role": "system", "content": preset["system_prompt"]})
                 max_tokens = int(payload.get("max_tokens", preset["max_tokens"]))
                 temperature = float(payload.get("temperature", preset["temperature"]))
-                if not 1 <= max_tokens <= min(2048, n_ctx):
-                    raise ValueError(f"max_tokens 必须在 1 到 {min(2048, n_ctx)} 之间")
+                if not 1 <= max_tokens <= n_ctx:
+                    raise ValueError(f"max_tokens 必须在 1 到 {n_ctx} 之间")
                 if not 0 <= temperature <= 2:
                     raise ValueError("temperature 必须在 0 到 2 之间")
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
@@ -277,8 +280,9 @@ def main() -> int:
         metavar="PATH",
         help="GGUF 模型路径，默认 huihui_ai/deepseek-r1-abliterated:14b",
     )
-    parser.add_argument("--ctx-size", type=positive_int, default=4096, help="上下文长度")
-    parser.add_argument("--threads", type=positive_int, default=4, help="CPU 线程数")
+    parser.add_argument("--ctx-size", type=positive_int, default=16384, help="上下文长度，默认 16384")
+    parser.add_argument("--threads", type=positive_int, default=16, help="CPU 线程数，默认 16")
+    parser.add_argument("--gpu-layers", type=int, default=40, help="卸载到 GPU 的层数，其余层使用 CPU/内存")
     parser.add_argument("--api-key", default=os.environ.get("DEEPSEEK_API_KEY"), help="可选访问密钥")
     parser.add_argument("--preset", choices=PRESETS, default="copywriting", help="场景预设，默认 copywriting")
     parser.add_argument("--system-prompt", help="自定义系统提示词，覆盖场景预设")
@@ -293,6 +297,8 @@ def main() -> int:
     if args.system_prompt is not None:
         preset["system_prompt"] = args.system_prompt
     if args.max_tokens is not None:
+        if args.max_tokens > args.ctx_size:
+            parser.error("max-tokens 不能超过 ctx-size")
         preset["max_tokens"] = args.max_tokens
     if args.temperature is not None:
         if not 0 <= args.temperature <= 2:
@@ -322,7 +328,7 @@ def main() -> int:
         model_path=str(model_path),
         n_ctx=args.ctx_size,
         n_threads=args.threads,
-        n_gpu_layers=0 if args.cpu else 99,
+        n_gpu_layers=0 if args.cpu else args.gpu_layers,
         verbose=True,
     )
 
@@ -333,6 +339,8 @@ def main() -> int:
     server = ThreadingHTTPServer((args.host, args.port), handler)
     server.daemon_threads = True
     server.llm = llm
+    server.gpu_layers = 0 if args.cpu else args.gpu_layers
+    server.threads = args.threads
 
     address = lan_address() if args.host in {"0.0.0.0", "::"} else args.host
     print("\n模型加载完成，网页服务已启动：", flush=True)
