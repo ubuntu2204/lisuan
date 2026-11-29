@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=剑侠情缘外传：月影传说
+Name[en_US]=Swordman Legend: Moon Shadow
+Comment=剑侠情缘外传：月影传说（Wine 11，已修复关闭后残留进程）
+Exec=/home/ubuntu/project/lisuan/jianxia-qingyuan/run-fixed.sh moon
+TryExec=/home/ubuntu/project/lisuan/jianxia-qingyuan/run-fixed.sh
+Icon=/home/ubuntu/.local/share/icons/hicolor/256x256/apps/jianxia-moon.png
+Terminal=false
+Categories=Game;
+Keywords=剑侠情缘;游戏;单机;
+StartupNotify=false

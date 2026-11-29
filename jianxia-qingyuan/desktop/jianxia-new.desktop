@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=新剑侠情缘
+Name[en_US]=New Swordman
+Comment=新剑侠情缘（Wine 11，已修复关闭后残留进程）
+Exec=/home/ubuntu/project/lisuan/jianxia-qingyuan/run-fixed.sh new
+TryExec=/home/ubuntu/project/lisuan/jianxia-qingyuan/run-fixed.sh
+Icon=/home/ubuntu/.local/share/icons/hicolor/256x256/apps/jianxia-new.png
+Terminal=false
+Categories=Game;
+Keywords=剑侠情缘;游戏;单机;
+StartupNotify=false

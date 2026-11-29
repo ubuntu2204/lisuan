@@ -74,4 +74,5 @@ exec env \
     LIBGL_ALWAYS_SOFTWARE=1 \
     __GLX_VENDOR_LIBRARY_NAME=mesa \
     WINEDEBUG="${JXQY_WINEDEBUG:--all}" \
-    "$WINE" "$MAIN" "$@"
+    python3 "$SCRIPT_DIR/close-supervisor.py" --match Sword --grace "${JXQY_EXIT_GRACE:-2}" -- \
+        "$WINE" "$MAIN" "$@"
