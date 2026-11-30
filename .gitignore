@@ -15,9 +15,9 @@ __pycache__/
 *$py.class
 
 # ---- 本地大模型与源码压缩包：仅本机保留，不进入 Git 历史 ----
-deepseek/models/*.gguf
-deepseek/models/*.gguf.incomplete
-deepseek/src/*.tar.gz
+llama/models/*.gguf
+llama/models/*.gguf.incomplete
+llama/src/*.tar.gz
 
 # ---- deb 构建输出 ----
 packaging/dist/

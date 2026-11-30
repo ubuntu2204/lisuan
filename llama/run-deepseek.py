@@ -7,7 +7,7 @@ from pathlib import Path
 
 from presets import PRESETS, get_preset
 
-DEFAULT_MODEL = Path(__file__).with_name("models") / "huihui_ai-deepseek-r1-abliterated-14b.gguf"
+DEFAULT_MODEL = Path(__file__).with_name("models") / "causallm_14b.Q4_1.gguf"
 GF_ICD = Path("/usr/share/vulkan/icd.d/gf_icd.x86_64.json")
 
 
@@ -19,16 +19,16 @@ def main() -> int:
         type=Path,
         default=DEFAULT_MODEL,
         metavar="PATH",
-        help="GGUF 模型路径（默认 huihui_ai/deepseek-r1-abliterated:14b）",
+        help="GGUF 模型路径（默认 causallm_14b.Q4_1）",
     )
     parser.add_argument("--cpu", action="store_true", help="强制使用 CPU")
     parser.add_argument("--preset", choices=PRESETS, default="general", help="场景预设，默认 general")
     parser.add_argument("--system-prompt", help="自定义系统提示词，覆盖场景预设")
     parser.add_argument("--max-tokens", type=int, help="最大生成长度，默认等于上下文长度")
     parser.add_argument("--temperature", type=float, help="采样温度，默认使用场景预设")
-    parser.add_argument("--ctx-size", type=int, default=16384)
+    parser.add_argument("--ctx-size", type=int, default=2048, help="上下文长度，默认 2048（受显存限制）")
     parser.add_argument("--threads", type=int, default=16)
-    parser.add_argument("--gpu-layers", type=int, default=49, help="卸载到 GPU 的层数，默认 49（全部层）")
+    parser.add_argument("--gpu-layers", type=int, default=40, help="卸载到 GPU 的层数，默认 40（全部层）")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -71,6 +71,9 @@ def main() -> int:
         offload_kqv=True,
         # gf 驱动上 Flash Attention 会产生乱码，必须关闭。
         flash_attn=False,
+        # 该 GGUF 没有内置 chat_template，但词表含 Qwen 的 <|im_start|>/<|im_end|>，
+        # 必须用 ChatML，否则会回退到 llama-2 模板并循环输出 [INST] 片段。
+        chat_format="chatml",
         verbose=args.verbose,
     )
     result = llm.create_chat_completion(

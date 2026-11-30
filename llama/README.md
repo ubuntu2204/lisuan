@@ -1,27 +1,27 @@
-# 本地 DeepSeek 模型
+# 本地 llama.cpp 模型
 
-本目录存放可在砺算 7G100 上离线运行的 DeepSeek 蒸馏模型、启动脚本和验证记录。
+本目录存放可在砺算 7G100 上离线运行的本地大模型、启动脚本和验证记录。原 `deepseek/` 目录已更名为 `llama/`，脚本名与历史模型名保持原样。
 
 ## 默认模型
 
 | 项目 | 配置 |
 | --- | --- |
-| 模型 | `huihui_ai/deepseek-r1-abliterated:14b` |
-| 量化格式 | Q4_K_M（4-bit） |
-| 文件 | `models/huihui_ai-deepseek-r1-abliterated-14b.gguf` |
+| 模型 | `causallm_14b.Q4_1` |
+| 量化格式 | Q4_1（4-bit） |
+| 文件 | `models/causallm_14b.Q4_1.gguf` |
 | 推理引擎 | llama-cpp-python 0.3.38 |
 | 默认后端 | Vulkan / 砺算 7G100 |
-| 上下文长度 | 16384 tokens |
-| 默认最大输出 | 16384 tokens |
+| 上下文长度 | 2048 tokens |
+| 默认最大输出 | 2048 tokens |
 | CPU 线程 | 16 |
-| GPU 层数 | 49/49（全部层） |
+| GPU 层数 | 40/40（全部层） |
 
-默认模型已切换为 Ollama 仓库中的 **DeepSeek R1 Distill Qwen 14B Abliterated v2**。项目通过符号链接直接使用 Ollama 已下载的 GGUF，不重复占用约 9 GB 磁盘空间；推理仍由现有 llama-cpp-python Vulkan 后端完成。
+默认模型已切换为 `causallm_14b.Q4_1.gguf`。该模型为 40 层、40 个 KV 注意力头，16K 上下文的 KV Cache 约需 12.5 GiB，会把 12 GiB 显存占满并卡死；因此默认上下文收敛到 2048（KV Cache 约 1.56 GiB），保持全层 GPU 推理。推理仍由现有 llama-cpp-python Vulkan 后端完成。
 
 ## 目录结构
 
 ```text
-deepseek/
+llama/
 ├── README.md
 ├── index.html
 ├── presets.py
@@ -30,6 +30,7 @@ deepseek/
 ├── serve-deepseek.sh
 ├── web_server.py
 ├── models/
+│   ├── causallm_14b.Q4_1.gguf
 │   ├── DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf
 │   ├── DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf
 │   └── huihui_ai-deepseek-r1-abliterated-14b.gguf -> Ollama blob
@@ -47,44 +48,44 @@ deepseek/
 直接发送一个问题：
 
 ```bash
-./deepseek/run-deepseek.sh '用一句话介绍你自己'
+./llama/run-deepseek.sh '用一句话介绍你自己'
 ```
 
 不传问题时，脚本会提示输入：
 
 ```bash
-./deepseek/run-deepseek.sh
+./llama/run-deepseek.sh
 ```
 
 常用参数：
 
 ```bash
-# 使用旧版 14B 模型，并显式设置 4096 上下文和输出上限
-./deepseek/run-deepseek.sh '用一句话介绍你自己' \
-  --model-path deepseek/models/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf \
+# 显式指定 14B Q4_K_M 模型，并设置 4096 上下文和输出上限
+./llama/run-deepseek.sh '用一句话介绍你自己' \
+  --model-path llama/models/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf \
   --ctx-size 4096 --max-tokens 2048
 
 # 只调整上下文长度时，最大输出自动等于上下文长度
-./deepseek/run-deepseek.sh '你好' --ctx-size 2048
+./llama/run-deepseek.sh '你好' --ctx-size 2048
 
 # 限制最大生成长度
-./deepseek/run-deepseek.sh '写一首短诗' --max-tokens 128
+./llama/run-deepseek.sh '写一首短诗' --max-tokens 128
 
 # 强制使用 CPU
-./deepseek/run-deepseek.sh '你好' --cpu
+./llama/run-deepseek.sh '你好' --cpu
 
 # 显示 Vulkan 设备与模型加载日志
-./deepseek/run-deepseek.sh '你好' --verbose
+./llama/run-deepseek.sh '你好' --verbose
 ```
 
 ## 局域网网页访问
 
-网页服务默认加载 **huihui_ai/deepseek-r1-abliterated:14b**，使用 **文案写作** 场景，监听 `0.0.0.0:8000`，仅允许 `192.168.0.0/24` 网段和本机回环访问，无需安装 FastAPI、Uvicorn 或其他额外依赖。
+网页服务默认加载 **causallm_14b.Q4_1**，使用 **文案写作** 场景，监听 `0.0.0.0:8000`，仅允许 `192.168.0.0/24` 网段和本机回环访问，无需安装 FastAPI、Uvicorn 或其他额外依赖。
 
 启动：
 
 ```bash
-./deepseek/serve-deepseek.sh
+./llama/serve-deepseek.sh
 ```
 
 启动后，控制台会打印局域网地址。本机本次实测地址为：
@@ -99,30 +100,30 @@ http://192.168.0.22:8000
 
 ```bash
 # 更换端口
-./deepseek/serve-deepseek.sh --port 8080
+./llama/serve-deepseek.sh --port 8080
 
 # 更换允许访问的网段（可重复指定）
-./deepseek/serve-deepseek.sh --allow-network 192.168.1.0/24
+./llama/serve-deepseek.sh --allow-network 192.168.1.0/24
 
 # 显式指定默认模型（省略时相同）
-./deepseek/serve-deepseek.sh \
-  --model-path deepseek/models/huihui_ai-deepseek-r1-abliterated-14b.gguf
+./llama/serve-deepseek.sh \
+  --model-path llama/models/causallm_14b.Q4_1.gguf
 
 # 改用旧版 7B 模型
-./deepseek/serve-deepseek.sh \
-  --model-path deepseek/models/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf
+./llama/serve-deepseek.sh \
+  --model-path llama/models/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf
 
-# 默认即为 16K 上下文、16 线程、40 层 GPU
-./deepseek/serve-deepseek.sh --ctx-size 16384 --threads 16 --gpu-layers 40
+# 默认即为 2048 上下文、16 线程、40 层 GPU
+./llama/serve-deepseek.sh --ctx-size 2048 --threads 16 --gpu-layers 40
 
-# 较小上下文的最大输出自动等于上下文长度
-./deepseek/serve-deepseek.sh --ctx-size 4096
+# 需要更长上下文时同时降低 GPU 层数，避免 KV Cache 撑满显存
+./llama/serve-deepseek.sh --ctx-size 4096 --gpu-layers 24
 
 # 启用访问密钥（推荐用于共享局域网）
-./deepseek/serve-deepseek.sh --api-key '请替换为足够长的随机密钥'
+./llama/serve-deepseek.sh --api-key '请替换为足够长的随机密钥'
 
 # 强制使用 CPU
-./deepseek/serve-deepseek.sh --cpu
+./llama/serve-deepseek.sh --cpu
 ```
 
 启用 `--api-key` 后，在网页右上角“访问密钥”中填写一次即可；密钥仅保存在当前浏览器的 `sessionStorage` 中。也可以通过环境变量 `DEEPSEEK_API_KEY` 提供密钥。
@@ -159,6 +160,17 @@ http://192.168.0.22:8000
 - 切换模型时（4096 上下文、全 GPU）复测进程加载 `libvulkan_gf.so`、`libSC.so`，未加载 `libvulkan_lvp.so` 或 `libLLVM`；日志确认 `49/49 layers offloaded to GPU`。
 - 若 Ollama 模型被清理，重新执行 `ollama pull huihui_ai/deepseek-r1-abliterated:14b`，并确认上述符号链接目标存在。
 
+### 切换到 causallm_14b.Q4_1（2026-11-30）
+
+- 默认模型：`models/causallm_14b.Q4_1.gguf`（GGUF 内部名 `causallm_14b`，40 层，40 个 KV 注意力头，文件约 8.40 GiB）。
+- 直接沿用此前的 16384 上下文会卡死：KV Cache 按 `2 × 层数 × KV 头数 × head_dim × 2 bytes × ctx` 计算，16384 时约 12.5 GiB，已超过 12 GiB 显存总量。
+- 默认改为 2048 上下文（KV Cache 约 1.56 GiB）与 40 层全 GPU 卸载，显存留在安全范围内；命令行与网页服务均已同步。
+- 需要更长上下文时优先降低 `--gpu-layers`，例如 `--ctx-size 4096 --gpu-layers 24`，把部分层留在 CPU；不要单独把上下文调回 16384。
+- 实测短推理退出码 0；采样 `/dev/dri/renderD128` 的 `GF_QUERY_VRAM_INFO`，显存从基线 0.751 GiB 升到峰值 10.482 GiB，低于 12 GiB。
+- 网页服务冒烟测试：`/health` 返回 `causallm_14b.Q4_1`、2048 上下文、40 层、`Vulkan / LISUAN 7G100`，OpenAI 兼容接口正常返回。
+- 聊天模板：该 GGUF 没有 `tokenizer.chat_template`，llama-cpp-python 会回退到 `llama-2`，导致回复里循环输出 `</s>[INST]` 片段。词表实际含 `<|im_start|>`(151644)、`<|im_end|>`(151645)，因此两个入口都显式指定 `chat_format="chatml"`；格式化结果为 `<|im_start|>system ... <|im_end|>\n<|im_start|>user ... <|im_end|>\n<|im_start|>assistant\n`，停止词 `<|im_end|>`。
+- 上述历史验证段落（49 层、16K 上下文）记录的是旧默认模型，不适用于当前默认模型。
+
 ## 场景预设
 
 场景定义集中在 `presets.py`，网页服务和命令行入口共用。
@@ -174,23 +186,23 @@ http://192.168.0.22:8000
 
 ```bash
 # 文案写作（默认）
-./deepseek/serve-deepseek.sh --preset copywriting
+./llama/serve-deepseek.sh --preset copywriting
 
 # 通用助手
-./deepseek/serve-deepseek.sh --preset general
+./llama/serve-deepseek.sh --preset general
 
 # 提高文案创作的输出预算和温度
-./deepseek/serve-deepseek.sh --preset copywriting --max-tokens 1280 --temperature 0.9
+./llama/serve-deepseek.sh --preset copywriting --max-tokens 1280 --temperature 0.9
 
 # 自定义系统提示词
-./deepseek/serve-deepseek.sh --preset copywriting \
+./llama/serve-deepseek.sh --preset copywriting \
   --system-prompt '你是一名专业电商文案策划，默认输出3个版本。'
 ```
 
 命令行入口默认仍是通用场景，使用文案预设的方式：
 
 ```bash
-./deepseek/run-deepseek.sh '为一款手冲咖啡写3条小红书标题' \
+./llama/run-deepseek.sh '为一款手冲咖啡写3条小红书标题' \
   --preset copywriting --max-tokens 1024 --temperature 0.8
 ```
 
@@ -203,18 +215,18 @@ http://192.168.0.22:8000
 - 设置 `VK_DRIVER_FILES` 和 `VK_ICD_FILENAMES` 为砺算 ICD：
   `/usr/share/vulkan/icd.d/gf_icd.x86_64.json`
 - 设置 `GGML_VK_DISABLE_F16=1`
-- 设置 `n_gpu_layers=49`，将全部 49 层卸载到 GPU
+- 设置 `n_gpu_layers=40`，将全部 40 层卸载到 GPU
 - 设置 `n_batch=512`、`n_ubatch=512`、`offload_kqv=True`
 - 保持 F16 KV Cache；关闭 Flash Attention（gf 驱动上会产生乱码）
-- 默认 `n_ctx=16384`、`n_threads=16`，最大输出 16384 tokens
+- 默认 `n_ctx=2048`、`n_threads=16`，最大输出 2048 tokens（受显存限制）
 
 ### 为什么禁用 FP16
 
 砺算 gf 22.0.4 的 Vulkan FP16 路径在 llama.cpp 中会产生错误输出。禁用 FP16 后，GPU 推理结果与 CPU 推理结果一致。
 
-## 长输出与全 GPU 加速（2026-11-30）
+## 长输出与全 GPU 加速（2026-11-30，旧默认模型）
 
-本机配置为 Hygon C86-4G（16 线程）、约 15 GiB 内存和砺算显卡。默认将全部 49 层模型放到 GPU，配合 16K F16 KV Cache，避免 CPU/GPU 分层带来的生成开销：
+本机配置为 Hygon C86-4G（16 线程）、约 15 GiB 内存和砺算显卡。以下记录针对旧默认模型 `huihui_ai-deepseek-r1-abliterated:14b`：将全部 49 层模型放到 GPU，配合 16K F16 KV Cache，避免 CPU/GPU 分层带来的生成开销：
 
 | 项目 | 默认值 |
 | --- | ---: |
@@ -279,8 +291,8 @@ GPU 模式下 CPU 计算时间降低约 85%。短问答的总耗时受模型加�
 复现命令：
 
 ```bash
-./deepseek/run-deepseek.sh '请从1数到200，只输出数字，用空格分隔，不要解释。' \
-  --model-path deepseek/models/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf \
+./llama/run-deepseek.sh '请从1数到200，只输出数字，用空格分隔，不要解释。' \
+  --model-path llama/models/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf \
   --ctx-size 4096 --max-tokens 128 --verbose
 ```
 
@@ -358,7 +370,7 @@ build/vulkan-dev/
 如需直接使用本目录归档的编译产物，而不是系统用户目录中的安装版本，可设置：
 
 ```bash
-PYTHONPATH=./deepseek/build ./deepseek/run-deepseek.sh '你好'
+PYTHONPATH=./llama/build ./llama/run-deepseek.sh '你好'
 ```
 
 ## 回退到 CPU
@@ -366,7 +378,7 @@ PYTHONPATH=./deepseek/build ./deepseek/run-deepseek.sh '你好'
 启动脚本支持随时回退，无需修改模型或卸载 GPU 后端：
 
 ```bash
-./deepseek/run-deepseek.sh '你好' --cpu
+./llama/run-deepseek.sh '你好' --cpu
 ```
 
 CPU 回退只影响当前进程，不会修改系统全局环境变量。
