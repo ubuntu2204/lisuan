@@ -11,12 +11,12 @@
 | 文件 | `models/causallm_14b.Q4_1.gguf` |
 | 推理引擎 | llama-cpp-python 0.3.38 |
 | 默认后端 | Vulkan / 砺算 7G100 |
-| 上下文长度 | 2048 tokens |
-| 默认最大输出 | 2048 tokens |
+| 上下文长度 | 3072 tokens |
+| 默认最大输出 | 3072 tokens |
 | CPU 线程 | 16 |
 | GPU 层数 | 40/40（全部层） |
 
-默认模型已切换为 `causallm_14b.Q4_1.gguf`。该模型为 40 层、40 个 KV 注意力头，16K 上下文的 KV Cache 约需 12.5 GiB，会把 12 GiB 显存占满并卡死；因此默认上下文收敛到 2048（KV Cache 约 1.56 GiB），保持全层 GPU 推理。推理仍由现有 llama-cpp-python Vulkan 后端完成。
+默认模型已切换为 `causallm_14b.Q4_1.gguf`。该模型为 40 层、40 个 KV 注意力头，16K 上下文的 KV Cache 约需 12.5 GiB，会把 12 GiB 显存占满并卡死。在 40 层全 GPU 下，当前网页服务实测占用约 10.63 GiB，继续增加上下文的余量有限；默认上下文提升到 3072（KV Cache 约 2.34 GiB，预计总占用约 11.41 GiB），最大输出同步为 3072。推理仍由现有 llama-cpp-python Vulkan 后端完成。
 
 ## 目录结构
 
@@ -113,8 +113,8 @@ http://192.168.0.22:8000
 ./llama/serve-deepseek.sh \
   --model-path llama/models/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf
 
-# 默认即为 2048 上下文、16 线程、40 层 GPU
-./llama/serve-deepseek.sh --ctx-size 2048 --threads 16 --gpu-layers 40
+# 默认即为 3072 上下文、16 线程、40 层 GPU
+./llama/serve-deepseek.sh --ctx-size 3072 --threads 16 --gpu-layers 40
 
 # 需要更长上下文时同时降低 GPU 层数，避免 KV Cache 撑满显存
 ./llama/serve-deepseek.sh --ctx-size 4096 --gpu-layers 24
@@ -164,10 +164,11 @@ http://192.168.0.22:8000
 
 - 默认模型：`models/causallm_14b.Q4_1.gguf`（GGUF 内部名 `causallm_14b`，40 层，40 个 KV 注意力头，文件约 8.40 GiB）。
 - 直接沿用此前的 16384 上下文会卡死：KV Cache 按 `2 × 层数 × KV 头数 × head_dim × 2 bytes × ctx` 计算，16384 时约 12.5 GiB，已超过 12 GiB 显存总量。
-- 默认改为 2048 上下文（KV Cache 约 1.56 GiB）与 40 层全 GPU 卸载，显存留在安全范围内；命令行与网页服务均已同步。
-- 需要更长上下文时优先降低 `--gpu-layers`，例如 `--ctx-size 4096 --gpu-layers 24`，把部分层留在 CPU；不要单独把上下文调回 16384。
-- 实测短推理退出码 0；采样 `/dev/dri/renderD128` 的 `GF_QUERY_VRAM_INFO`，显存从基线 0.751 GiB 升到峰值 10.482 GiB，低于 12 GiB。
-- 网页服务冒烟测试：`/health` 返回 `causallm_14b.Q4_1`、2048 上下文、40 层、`Vulkan / LISUAN 7G100`，OpenAI 兼容接口正常返回。
+- 默认值已从 2048 提升到 3072（KV Cache 约 2.34 GiB），最大输出同步为 3072；命令行与网页服务均已同步。
+- 显存核算：当前常驻网页服务在 2048 上下文下占用约 10.629 GiB / 12 GiB；每增加 1 token 的 KV Cache 约 0.781 MiB，3072 相对 2048 多 1024 tokens，预计增加约 0.781 GiB，总占用约 11.41 GiB，余量约 0.59 GiB。4096 会再增加约 1.56 GiB 而超出 12 GiB，因此没有采用。
+- 需要 4096 或更长上下文时必须同时降低 `--gpu-layers`，例如 `--ctx-size 4096 --gpu-layers 24`，把部分层留在 CPU；不要单独把上下文调回 16384。
+- 2048 配置下实测短推理退出码 0；采样 `/dev/dri/renderD128` 的 `GF_QUERY_VRAM_INFO`，显存从基线 0.751 GiB 升到峰值 10.482 GiB。3072 配置因当前网页服务占用显存未做独立复测，数值为按 KV 增量推算，待服务停止后可复核。
+- 网页服务冒烟测试：`/health` 返回 `causallm_14b.Q4_1`、40 层、`Vulkan / LISUAN 7G100`，OpenAI 兼容接口正常返回。
 - 聊天模板：该 GGUF 没有 `tokenizer.chat_template`，llama-cpp-python 会回退到 `llama-2`，导致回复里循环输出 `</s>[INST]` 片段。词表实际含 `<|im_start|>`(151644)、`<|im_end|>`(151645)，因此两个入口都显式指定 `chat_format="chatml"`；格式化结果为 `<|im_start|>system ... <|im_end|>\n<|im_start|>user ... <|im_end|>\n<|im_start|>assistant\n`，停止词 `<|im_end|>`。
 - 上述历史验证段落（49 层、16K 上下文）记录的是旧默认模型，不适用于当前默认模型。
 
@@ -177,8 +178,8 @@ http://192.168.0.22:8000
 
 | 预设 | 默认温度 | 默认最大输出 | 网页显示 |
 | --- | ---: | ---: | --- |
-| `general` | 0.6 | 16384 tokens | 通用助手，显示推理过程 |
-| `copywriting` | 0.8 | 16384 tokens | 文案写作，只显示最终文案 |
+| `general` | 0.6 | 3072 tokens（启动时的上下文覆盖） | 通用助手，显示推理过程 |
+| `copywriting` | 0.8 | 3072 tokens（启动时的上下文覆盖） | 文案写作，只显示最终文案 |
 
 `copywriting` 会注入中文文案策划系统提示词，要求模型识别受众、渠道、卖点和语气；信息不足时先提出关键问题，否则直接输出可用文案。网页会在流式输出中隐藏 `<think>...</think>`，避免思考过程遮挡正文。API 响应仍保留完整内容，便于其他客户端自行决定是否展示推理过程。
 
@@ -206,7 +207,7 @@ http://192.168.0.22:8000
   --preset copywriting --max-tokens 1024 --temperature 0.8
 ```
 
-实测提示：14B 推理模型生成短文案时仍可能先消耗数百 tokens 思考。默认最大输出固定等于上下文长度（当前 16384 tokens），网页不再提供修改入口；命令行和 API 仍可按需显式降低。
+实测提示：14B 推理模型生成短文案时仍可能先消耗数百 tokens 思考。默认最大输出固定等于上下文长度（当前 3072 tokens），网页不再提供修改入口；命令行和 API 仍可按需显式降低。
 
 ## GPU 加速配置
 
@@ -218,7 +219,7 @@ http://192.168.0.22:8000
 - 设置 `n_gpu_layers=40`，将全部 40 层卸载到 GPU
 - 设置 `n_batch=512`、`n_ubatch=512`、`offload_kqv=True`
 - 保持 F16 KV Cache；关闭 Flash Attention（gf 驱动上会产生乱码）
-- 默认 `n_ctx=2048`、`n_threads=16`，最大输出 2048 tokens（受显存限制）
+- 默认 `n_ctx=3072`、`n_threads=16`，最大输出 3072 tokens（受显存限制）
 
 ### 为什么禁用 FP16
 

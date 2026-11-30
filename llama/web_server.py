@@ -280,7 +280,7 @@ def main() -> int:
         metavar="PATH",
         help="GGUF 模型路径，默认 causallm_14b.Q4_1",
     )
-    parser.add_argument("--ctx-size", type=positive_int, default=2048, help="上下文长度，默认 2048（受显存限制）")
+    parser.add_argument("--ctx-size", type=positive_int, default=3072, help="上下文长度，默认 3072（受显存限制）")
     parser.add_argument("--threads", type=positive_int, default=16, help="CPU 线程数，默认 16")
     parser.add_argument("--gpu-layers", type=int, default=40, help="卸载到 GPU 的层数，默认 40（全部层）")
     parser.add_argument("--api-key", default=os.environ.get("DEEPSEEK_API_KEY"), help="可选访问密钥")

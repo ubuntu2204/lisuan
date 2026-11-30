@@ -26,7 +26,7 @@ def main() -> int:
     parser.add_argument("--system-prompt", help="自定义系统提示词，覆盖场景预设")
     parser.add_argument("--max-tokens", type=int, help="最大生成长度，默认等于上下文长度")
     parser.add_argument("--temperature", type=float, help="采样温度，默认使用场景预设")
-    parser.add_argument("--ctx-size", type=int, default=2048, help="上下文长度，默认 2048（受显存限制）")
+    parser.add_argument("--ctx-size", type=int, default=3072, help="上下文长度，默认 3072（受显存限制）")
     parser.add_argument("--threads", type=int, default=16)
     parser.add_argument("--gpu-layers", type=int, default=40, help="卸载到 GPU 的层数，默认 40（全部层）")
     parser.add_argument("--verbose", action="store_true")
