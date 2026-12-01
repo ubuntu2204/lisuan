@@ -136,3 +136,8 @@ tests/.tmp/
 *~
 .DS_Store
 dreamina/Dreamina-Desktop-*
+
+# ---- Trae 项目级技能发现目录 ----
+# .trae/skills/ 下只有指向 games 仓库技能本体的软链（绝对路径，跨机器会失效），
+# 真实内容在 ~/project/games/.codebuddy/skills/ubuntu-game-compat/ 并随该仓库入库。
+.trae/
