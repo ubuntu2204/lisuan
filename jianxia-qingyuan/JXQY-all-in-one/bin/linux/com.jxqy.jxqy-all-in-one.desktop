@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=剑侠情缘
+Name[en]=JXQY
+Comment=剑侠情缘游戏
+Exec="/home/ubuntu/project/lisuan/jianxia-qingyuan/JXQY-all-in-one/bin/linux/jxqy-all-in-one"
+Icon=/home/ubuntu/project/lisuan/jianxia-qingyuan/JXQY-all-in-one/bin/linux/jxqy-all-in-one.png
+Terminal=false
+Categories=Game;RolePlaying;
+StartupNotify=true
+StartupWMClass=com.jxqy.jxqy-all-in-one
+X-GNOME-UsesNotifications=false

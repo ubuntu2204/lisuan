@@ -116,6 +116,17 @@ audio/hda-peek
 # 发布产物（游戏部署脚本直接取用它），已入库的文件不受本规则影响。
 # 若日后需要重新添加，用 git add -f 强制加入。
 
+# ---- 剑侠情缘原生运行时（三方开源代码）----
+# 上面的 [Bb]in/ 会忽略上游 bin/，此处在它之后重新放行脚本；构建产物仍不入库。
+# 获取方式见 jianxia-qingyuan/README.md。
+!jianxia-qingyuan/JXQY-all-in-one/bin/
+!jianxia-qingyuan/JXQY-all-in-one/bin/linux/
+!jianxia-qingyuan/JXQY-all-in-one/bin/linux/*.sh
+!jianxia-qingyuan/JXQY-all-in-one/bin/README.md
+jianxia-qingyuan/JXQY-all-in-one/bin/linux/*/
+jianxia-qingyuan/JXQY-all-in-one/bin/linux/jxqy-all-in-one*
+jianxia-qingyuan/JXQY-all-in-one/bin/linux/jxqy-all-in-one.png
+
 # ---- 测试草稿(测试本身在 /tmp 下 mktemp,此为保险) ----
 tests/.tmp/
 *.test.tmp
