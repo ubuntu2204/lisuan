@@ -532,6 +532,9 @@ starter/*.exe
 /ThirdParty/devel/
 /ThirdParty/devel-old/
 
+# Game saves / local runtime data (never commit)
+/save/
+
 # Generated build and package outputs
 /build*/
 /jxqy-editor/build*/
