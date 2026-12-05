@@ -1,6 +1,6 @@
 # 本机砺算 7G100 原生运行 CS 1.6：四条路线计划
 
-日期：2026-12-05。状态：方案评估，尚未执行新路线的运行测试。
+日期：2026-12-05。状态：已按本计划逐条实验：A1/A2 无进度并转 B，B（virpipe → gf GL）通过菜单/地图/输入验证；C 未获用户接受替代引擎，未执行；D 需求材料已并入 README/CHANGELOG。
 
 ## 1. 目标和边界
 
@@ -195,12 +195,12 @@ hl_linux ELF32 -> Mesa GLX/drisw -> Gallium virpipe ELF32
 
 - [x] 只读核对硬件、系统、游戏架构、Mesa 及厂商包版本。
 - [x] 核对旧失败记录，确认 `no_abort` 与 `virpipe` 的源码/二进制入口。
-- [ ] A1：一次基线取证及一次有限时的 `no_abort` 对照。
-- [ ] A2：根据进度/线程栈决定单因素同步测试或提交驱动复现。
-- [ ] B：ELF32 GL 探针验证 virpipe，再决定是否接入游戏。
-- [ ] D：汇总最小复现及厂商 i386 栈需求。
-- [ ] C：仅在接受替代引擎后做来源、ABI 和玩法兼容性验证。
-- [ ] 对通过的路线完成统一验收，更新 README 的现状和历史结论。
+- [x] A1：一次基线取证、一次有限时 `no_abort` 对照、冷/热缓存对照（均无命令进度）。
+- [x] A2：三个 `VN_PERF` 单因素测试（`no_multi_ring` / `no_fence_feedback` / `no_async_queue_submit`），均未前进，按计划转 B。
+- [x] B：ELF32 GLX 探针确认 `virgl (LISUAN 7G100 Series Graphics)`；服务端 worker 映射 `gf_dri.so`；原版客户端进入菜单与 `de_dust2`；已固化 `run-cs16-virpipe.sh`。
+- [x] D：汇总最小复现与厂商 i386 用户态栈需求（见 README/CHANGELOG）。
+- [ ] C：仅在接受替代引擎后做来源、ABI 和玩法兼容性验证（本轮未接受，未执行）。
+- [x] 对通过的路线完成统一验收，更新 README/CHANGELOG：7 次以上独立启动（含独立冷缓存）、30 分钟连续运行（外部上限结束，非崩溃）、分辨率/全屏/输入与 gf worker 证据齐全；交付脚本超时清理已复测。
 
 ## 10. 本地依据
 

@@ -13,7 +13,8 @@
 # 状态（2026-12-05）：链路已验证能走到 gf（窗口建立、CPU 3~5%、无 llvmpipe 线程、
 # Venus socket ESTAB），但真实渲染开始后 **Venus 客户端 fence/ring 等待超时会 SIGABRT**
 # （`MESA-VIRTIO: stuck in fence wait` → `aborting on expired ring alive status`，可稳定复现），
-# 属厂商侧硬编码限制。当前可玩路径仍是 Steam 启动的软件渲染。详见 cs1.6/README.md。
+# 属厂商侧硬编码限制。当前硬件可玩路径已转为 ./run-cs16-virpipe.sh
+# （ELF32 virpipe -> VirGL GL -> gf EGL），详见 cs1.6/README.md。
 #
 # 服务端策略（踩坑见 cs1.6/README.md「四、踩坑」）：
 #   - 优先复用常驻 l4d2-venus.service 的 socket；同时存在两个 Venus 服务端时
@@ -61,8 +62,11 @@ Usage:
 可选环境变量：
   CS16_GAME_DIR / CS16_VENUS_HOME / CS16_VENUS_SOCKET / CS16_RESIDENT_SOCKET
   CS16_GF_ICD / CS16_VIRTIO_ICD / CS16_RENDER_NODE
+  CS16_VN_DEBUG（默认 vtest，诊断时可设 vtest,no_abort）
+  CS16_VN_PERF（默认空，诊断时单次只设一个 VN_PERF 选项）
 
 说明：优先复用常驻 l4d2-venus.service 的 socket；与 L4D2 互斥（同一时间只能有一个 Venus 客户端）。
+CS16_VN_DEBUG / CS16_VN_PERF 只作用于本次游戏进程，不改变生产默认配方。
 EOF
 }
 
@@ -172,6 +176,8 @@ start_server() {
 run_game() {
     local rc
     local -a preload_env=()
+    local -a perf_env=()
+    [ -n "${CS16_VN_PERF:-}" ] && perf_env=(VN_PERF="$CS16_VN_PERF")
     start_server
     ensure_shim
     [ -n "$SHIM_SO" ] && preload_env=(LD_PRELOAD="$SHIM_SO")
@@ -186,11 +192,12 @@ run_game() {
             LD_LIBRARY_PATH="$GAME_DIR:$HOST_I386_LIB:$RUNTIME_I386_LIBS" \
             LIBGL_DRIVERS_PATH="$HOST_I386_DRI" \
             "${preload_env[@]}" \
+            "${perf_env[@]}" \
             __GLX_VENDOR_LIBRARY_NAME=mesa \
             MESA_LOADER_DRIVER_OVERRIDE=zink \
             VK_ICD_FILENAMES="$VIRTIO_ICD" \
             VTEST_SOCKET_NAME="$SOCKET" \
-            VN_DEBUG=vtest \
+            VN_DEBUG="${CS16_VN_DEBUG:-vtest}" \
             ./hl.sh -steam -game cstrike "$@"
     ) &
     GAME_PID=$!

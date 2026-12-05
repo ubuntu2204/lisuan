@@ -394,3 +394,105 @@ DISPLAY=:0 env -u LIBGL_ALWAYS_SOFTWARE \
 ```
 
 或直接 `./cs1.6/run-cs16-gf.sh`（等价，并自动复用/拉起 Venus 服务端）。
+
+---
+
+## 2026-12-05 16:58–17:20：按 `native-routes-plan.md` 逐条实验
+
+所有诊断日志/截图/私有工具在仓库外 `~/.local/state/cs16-routes/`；没有改动 Steam 客户端、
+系统 Mesa、全局 shell 或游戏目录。驱动基线仍为 262.2.0.56（技能脚本复核通过）。
+
+### A1 基线（原配方，未改动）
+
+- 命令：`run-case.sh a1-baseline 60 vtest '' hot`（内部复用
+  `l4d2-venus.service`，外部 60s 上限；每次仅启动一次，无重启/守护）。
+- 原始输出（runner_rc=134）：
+  ```
+  GL_SIZES:  r:8 g:8 b:8 a:0 depth:24
+  MESA-VIRTIO: debug: stuck in fence wait with iter at 1024
+  MESA-VIRTIO: debug: stuck in ring seqno wait with iter at 4096
+  MESA-VIRTIO: debug: aborting on expired ring alive status at iter 4096
+  ```
+- gdb 从父进程启动同一配方并在 `abort` 断点取栈：线程 `hl_linux:zcq0` 的 `#3 abort`
+  → `#4..#7 libvulkan_virtio.so`；`zcfq0`/`gl0` 停在 gallium 条件变量，
+  `gdrv0` 在 syscall；其余为 CEF/Pulse/SDL 等常规等待线程。
+- 证据文件：`a1-baseline/game.log`、`a1-baseline/gdb-abort.txt`。
+- 结论：旧记录可稳定复现；之前外部 `gdb -p` 取栈失败是 ptrace 策略/breakpad 已附加，
+  改用 gdb 作为父进程可正常取证。
+
+### A1 `no_abort` 对照与冷缓存
+
+- 命令：`run-case.sh a1-noabort 90 'vtest,no_abort' '' hot`、
+  `run-case.sh a1-cold 60 'vtest,no_abort' '' cold`（冷缓存目录独立，不删除现有缓存）。
+- 原始输出（两者 runner_rc 均为 124=外部限时）：
+  ```
+  stuck in fence wait with iter at 1024 / 2048 / 3072 / 4096
+  stuck in ring seqno wait with iter at 4096 / 8192 / 12288 / 16384
+  ```
+  之后日志不再增长；窗口仍在、CPU ≈ 5%，但没有进入地图。
+- 结论：`no_abort` 只去掉 SIGABRT，未让等待完成；冷/热缓存表现一致。
+  不能把“进程还活着”当作修复。Wayland ScreenCast 与单窗口 xwd 当时均未取得可用画面，
+  不以黑色抓图判定渲染状态。
+
+### A2 单因素 `VN_PERF`
+
+- 命令（各一次，外部 45s 上限，均带 `vtest,no_abort`）：
+  `run-case.sh a2-no_multi_ring ... no_multi_ring hot`、
+  `run-case.sh a2-no_fence_feedback ... no_fence_feedback hot`、
+  `run-case.sh a2-no_async_queue_submit ... no_async_queue_submit hot`。
+- 结果：三者 runner_rc 全为 124，ring/fence 迭代仍停在
+  `fence 4096 / ring 16384`（`no_fence_feedback` 与 `no_async_queue_submit`
+  只有 ring 警告），都没有命令进度；无一次进入地图。
+- 结论：路线 A 在首轮预算内没有前进证据，按计划转 B；不把故障单独归咎于厂商，
+  也不启用永久 `no_abort`。
+
+### B：virpipe → VirGL GL → gf（通过）
+
+- 服务端 GLX 先试失败：`virgl_test_server --use-glx` 启动后报
+  `GLX is not supported on this platform`；源码
+  `vrend/vrend_winsys.c:91` 说明该私有构建编译时未开 `HAVE_EPOXY_GLX_H`，
+  不是 X Display 或 gf GLX 本身的问题（宿主 `glxinfo -B` 仍为 LISUAN 7G100）。
+- 单独改 EGL 后端（不同时改其他因素）：
+  ```
+  RENDER_SERVER_EXEC_PATH=<bridge>/server/virgl_render_server \
+  <bridge>/vtest/virgl_test_server --use-egl-surfaceless \
+      --socket-path /run/user/1000/cs16-virgl.sock
+  ```
+  服务端日志出现 `MESA-LOADER: dlopen(.../dri/gf_dri.so)`；
+  活动 worker 的 `/proc/<pid>/maps` 含 `gf_dri.so`、`libEGL_gf.so.0.0.0`，
+  环境 `LIBGL_ALWAYS_SOFTWARE=0`，无 `swrast_dri.so`/llvmpipe DRI 映射。
+- ELF32 GLX 三角形探针（`~/.local/state/cs16-routes/probe/glx_probe.c`，私有构建）：
+  ```
+  GL_RENDERER=virgl (LISUAN 7G100 Series Graphics)
+  CENTER_PIXEL=255,51,26,255 GL_ERROR=0x0
+  ```
+  同一探针默认配方为 `llvmpipe (LLVM 20.1.2, 256 bits)`，可区分后端。
+- 游戏启动配方（只作用于游戏进程树）：保留 Steam 运行时 i386 库路径以避开 VGUI2 空指针；
+  `LIBGL_ALWAYS_SOFTWARE=1` 只选 drisw 入口；`GALLIUM_DRIVER=virpipe`；
+  `VTEST_SOCKET_NAME` 指向独立 GL 桥；不设 `MESA_LOADER_DRIVER_OVERRIDE`、
+  `VK_ICD_FILENAMES`、`VN_DEBUG`。
+- 结果：官方 `hl_linux` 进入主菜单和 `de_dust2`，截图见
+  `b-menu/shot.png`、`b-map/shot-map.png`、`b-1080p/shot-1080p.png`；
+  发送 `w` 与鼠标点击后画面明显变化，说明输入与实时渲染有效。
+  1280×720、1920×1080 窗口与 `-fullscreen`（1920×1080 at 0,0）均能出图；
+  冷缓存独立目录可正常渲染。控制台 `cl_showfps 1` 显示菜单 ≈80 fps、地图 ≈59 fps，
+  游戏进程 CPU ≈55%（客户端上传/转发开销），服务端 worker 承担 gf GL 渲染。
+- 结论：路线 B 通过“ELF32 小场景 → 菜单 → 地图 → 输入”四级测试；
+  已固化启动器 `run-cs16-virpipe.sh`。
+- 统一验收：独立启动 7 次以上（菜单、地图、独立冷缓存、1080p、全屏、worker 取证、
+  交付脚本冒烟），无一次崩溃/自动拉起；`b-30min` 于 17:17:39 启动，
+  17:47:42 按外部 1800s 上限结束（runner_rc=124，非崩溃），日志 157 行稳定，
+  无 SIGABRT/SIGSEGV，进程退出后无残留。地图内 `cl_showfps 1` ≈59 fps。
+- 交付脚本：第一次 `final-script-smoke` 发现外部超时后 `hl.sh` fork 的 `hl_linux` 残留；
+  已修 `cleanup()`（启动时拒绝并发游戏，退出时按 PID 精确清理本次进程树），
+  `final-script-smoke2` 复测 rc=124（外部 90s 上限），无游戏/自建服务端残留。
+- 环境恢复：私有测试 VirGL 服务端已停止，socket 已删除；实验前显式暂停的
+  `l4d2-venus.service` 已手工恢复 active（非自动重启策略）。
+
+### C / D 处理
+
+- C：未经用户明确接受“非官方替代引擎”，未执行；`games/CSMoE-master` 的历史报告
+  只作为“64 位 gf GL 链路可用”的旁证，不冒充官方 CS 1.6。
+- D：厂商材料要点已并入 README「至砺算」：需要 i386 GL/GLX 栈（最好含 Vulkan），
+  32 位用户态与 64 位 KMD 的 ioctl/compat 支持、安装路径与 GLVND 分发方式；
+  最小复现为官方 ELF32 `hl_linux` + zink/Venus + gf Vulkan 的 fence/ring 超时日志。
