@@ -1,6 +1,6 @@
 ---
 name: lisuan-gpu-workflow
-description: 在 /home/ubuntu/project/lisuan 项目的每次任务开始时调用，用于砺算 7G100 图形栈适配、Steam/Proton/Wine 运行、Vulkan/DXVK 选型、llvmpipe 误用诊断、GPU 合成异常、日志与截图验证及安全回滚。凡是涉及显卡、游戏、Windows 应用、Electron、Steam、渲染、帧率、黑屏、花屏、驱动或兼容层的任务，均按本 Skill 工作。
+description: 在 /home/ubuntu/project/lisuan 项目的每次任务开始时调用，用于砺算 7G100 图形栈适配、Steam/Proton/Wine 运行、Vulkan/DXVK 选型、llvmpipe 误用诊断、GPU 合成异常、能力与性能边界（GL 上限 / zink / 32 位 / 显存 / 容器）、日志与截图验证及安全回滚。凡是涉及显卡、游戏、Windows 应用、Electron、Steam、渲染、帧率、黑屏、花屏、驱动或兼容层的任务，均按本 Skill 工作。
 ---
 
 # 砺算 7G100 项目工作流
@@ -29,11 +29,30 @@ description: 在 /home/ubuntu/project/lisuan 项目的每次任务开始时调�
 | 容器内 Vulkan 枚举 0 设备或返回 `-3` | gf ICD 未适配容器 | 同时处理 `VK_DRIVER_FILES`、os-release 白名单、ICD 协商垫片、`libSC.so` |
 | DXVK 日志 `Skipping ... maintenance5` | DXVK 版本过新 | D3D11/DXGI 使用 DXVK 2.3；D3D8 改用 wined3d |
 | FPS 低、CPU 多核满载、存在大量 `llvmpipe` 线程 | 误用软件渲染 | 先确认实际 adapter，再修 ICD/容器，不要先降画质 |
-| 32 位游戏拿不到 gf | 厂商只有 x86_64 驱动 | new WoW64；不能桥接时使用同架构 llvmpipe，并明确性能代价 |
+| 32 位游戏拿不到 gf | 厂商 GL/Vulkan 驱动**只有 x86_64** | 32 位 GL 只能系统 Mesa → 32 位 zink → 底座只有 32 位 lavapipe ⇒ **纯软件**；32 位 Vulkan 用 `lvp_icd.json`。new WoW64 的 thunk 只对 Vulkan 有意义 |
+| 32 位 OpenGL 报「进入 OpenGL 视频模式失败」/ 进程未加载任何 GL 库 | Wine **new WoW64 不支持 32 位 OpenGL** | 换**传统 WoW64**（带 32 位 loader，如 Proton 9.0 Beta：`files/bin/wine` 为 ELF 32-bit 且有 `lib64/wine`）；Proton 11 / Experimental / KK HW / MM GF 都是 64 位 loader，不行 |
+| 重 GL 应用（需 GL > 3.0 / core profile / GLES 3） | 系统 Mesa zink 上限 **GL 3.0 Compat、core profile 0.0、GLES 2.0** | 必须走厂商栈（GL 4.6 / GLES 3.2）；zink 只作应急（底座有 GlobPool0 GPF） |
 | Chromium/Electron 缺块、破线、弹窗花屏 | gf GPU 合成缺陷 | `--disable-gpu-compositing --enable-gpu-rasterization`；必要时强制 XWayland |
 | 窗口存在但黑屏/无响应 | 不能只看窗口和 DRM fd | 查渲染日志、映射状态、线程等待、截图；new WoW64 检查低 4GB 映射 |
 | Wine 进程杀不掉 | 命令行不含前缀 | 扫描 `/proc/*/environ` 精确匹配前缀 |
 | 桌面图标无图标或双击无效 | GNOME/XDG 入口问题 | `Icon` 使用 PNG；查询 `xdg-user-dir DESKTOP`；设置 `metadata::trusted` |
+
+## 性能与能力边界（2026-12-05 汇总）
+
+先查边界再动手；完整表格、证据与复核命令见 [能力与性能边界](references/boundaries.md)。
+
+| 维度 | 边界 | 处理方向 |
+| --- | --- | --- |
+| 厂商 GL 栈（默认） | GL 4.6（Core + Compat）、GLES 3.2，硬件加速 | 宿主 `:0` 直连即可，不要注入 gf 变量 |
+| 系统 Mesa（zink） | **仅 GL 3.0 Compat；core profile 0.0；GLES 2.0**；架在 64 位 gf Vulkan ICD 上 | 重 GL 应用不适用；只作应急 |
+| 系统 Mesa EGL | 无 zink 回退（`failed to create dri2 screen`） | 容器内 glvnd EGL 默认落这里 ⇒ CEF / Steam GPU 进程失败 |
+| 32 位 | 厂商 GL/Vulkan 驱动**只有 x86_64**；32 位 zink 底座只有 32 位 lavapipe | **32 位 OpenGL = 纯软件**；32 位 Vulkan 用 `lvp_icd.json` |
+| Wine new WoW64 | **不支持 32 位 OpenGL**（Proton 11 / Experimental / KK HW / MM GF 均为 64 位 loader） | 32 位 GL 必须传统 WoW64（Proton 9.0 Beta：32 位 loader + `lib64/wine`） |
+| Vulkan | 厂商 ICD 1.3、**无 32 位 ICD**、缺 `VK_KHR_maintenance5`、GlobPool0 GPF；starcraft-remastered 实测无法创建 Vulkan 1.1 instance | D3D11/DXGI 用 DXVK 2.3；容器内走四件套 |
+| 显存 | `glxinfo -B` 报 512MB、非统一内存 | 贴图/分辨率敏感场景按 512MB 预算 |
+| 32 位地址空间 | wine 占低 2GB ~1.7GB，`MAP_32BIT` 只剩 ~321MB | 需要低 4GB 重映射 shim（勿对所有 GL 路径无条件加载） |
+| GBM | 厂商 `gf_gbm.so` 与系统 libgbm 25.x ABI 漂移 → 段错误 | `GBM_BACKEND=dri` |
+| Steam 客户端 | 必须 mesa + `-cef-disable-gpu`；全局 dri 软链或向 wrap 注入 gf → **double free** | 只对游戏进程树注入 |
 
 ## 标准排障流程
 
@@ -102,8 +121,11 @@ PROBE="$PWD/.qoder/skills/lisuan-gpu-workflow/scripts/vk_probe.py"
 
 ### 5. 32 位与 new WoW64
 
-- 32 位 PE + 仅 x86_64 gf：传统 wow64 通常只能 llvmpipe。
-- `PROTON_USE_WOW64=1` 可让 32 位调用经 thunk 到 64 位 ICD，但可能需要新建 wow64 布局前缀。
+- 厂商 GL/Vulkan 驱动**只有 x86_64**（`/usr/lib/i386-linux-gnu/` 下无 `libGLX_gf` / `libEGL_gf` / `libvulkan_gf` / `gf_dri.so`）。
+- 32 位 OpenGL：厂商栈不可用；系统 Mesa 32 位加载不了 `gf_dri.so`，**只剩 32 位 zink**，而 zink 的底座需要 32 位 Vulkan ICD（厂商没有，只有 32 位 lavapipe）⇒ **纯软件渲染**。"32 位跑 OpenGL 要 zink" 方向对但不充分：zink 是必要条件，结果仍是软件。
+- 32 位 D3D→Vulkan：继承宿主 64 位 gf ICD 会初始化失败并跳野地址（war3 `0x35800000`）；改同架构 32 位 `lvp_icd.json`。
+- `PROTON_USE_WOW64=1` 可让 32 位调用经 thunk 到 64 位 **Vulkan** ICD，但 **new WoW64 不支持 32 位 OpenGL**：实测 Proton 11 下 32 位 GoldSrc 报「进入OpenGL视频模式失败」且进程不加载任何 GL 库；要跑 32 位 GL 必须传统 WoW64（32 位 loader，如 Proton 9.0 Beta）。
+- new WoW64 下 `WINEDLLOVERRIDES` 对 `d3d11` / `dxgi` 不生效，需在前缀注册表设 native 覆盖。
 - 若 `vkMapMemory` 返回 ≥4GB 地址，使用项目低 4GB 重映射池；不要给所有 GL 路径无条件加载该 shim。
 - ELF class 必须匹配：64 位 `LD_PRELOAD` 无法作用于 32 位 Wine 进程。
 
@@ -155,3 +177,4 @@ python3 .qoder/skills/lisuan-gpu-workflow/scripts/capture_x11.py --title '《战
 
 - [Steam/Proton 详细流程](references/steam-proton.md)
 - [项目案例索引](references/case-index.md)
+- [能力与性能边界](references/boundaries.md)

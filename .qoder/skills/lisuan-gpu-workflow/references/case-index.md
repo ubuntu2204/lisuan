@@ -10,6 +10,7 @@
 | `.codebuddy/rules/崩溃处理约定.md` | 禁止自动重启/看门狗，保留崩溃证据 |
 | `packaging/lisuan_fix_core.py` | 菜单、状态检测、Steam 桌面入口修复的统一实现 |
 | `install.py` | 项目安装与体检入口 |
+| `.qoder/skills/lisuan-gpu-workflow/references/boundaries.md` | 能力与性能边界汇总（GL / zink / 32 位 / Vulkan / 显存 / GBM / 容器）+ 复核命令 |
 
 ## Steam / Proton / Vulkan
 
