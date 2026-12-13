@@ -183,6 +183,26 @@ fi
 printf '=== %s | %s %s ===\n' "$(date '+%F %T')" "$APP" "$*" >> "$LOG_FILE"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
+# 清理上次异常退出残留的单实例锁。豆包 2.37.x 启动时会检查 User Data/lockfile：
+# 上次会话被强杀 / 崩溃后该文件可能留下，下一次双击桌面图标会被 repair 组件判为
+# 「Repeat launch app, repair is alread run」并立即退出，表现为「打不开」。
+# 用本启动器自己的 flock 判断是否真有客户端在跑：fd 9 随 exec 继承给 wine，
+# 客户端退出即释放；拿不到锁时说明已有实例，绝不碰它的锁文件。
+INSTANCE_LOCK="${DOUBAO_INSTANCE_LOCK:-$(dirname "$LOG_FILE")/instance.lock}"
+if exec 9>>"$INSTANCE_LOCK" 2>/dev/null; then
+    if flock -n 9 2>/dev/null; then
+        USER_DATA="${APP%/Application/app/Doubao.exe}/User Data"
+        if [[ -f "$USER_DATA/lockfile" ]]; then
+            echo ">> 无存活客户端，清理残留单实例锁：$USER_DATA/lockfile"
+            rm -f "$USER_DATA/lockfile"
+        fi
+    else
+        echo ">> 已有豆包客户端在运行，保留单实例锁。"
+    fi
+else
+    echo "警告：无法打开 $INSTANCE_LOCK，跳过残留锁清理。" >&2
+fi
+
 # Wine 的 fixme 噪声每次启动刷数千行（经 tee 落盘），默认关掉；err/warn 保留。
 # 需要完整诊断时显式传 WINEDEBUG（如 fixme+all、+relay），外部值优先。
 export WINEDEBUG="${WINEDEBUG:-fixme-all}"

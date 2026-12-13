@@ -2,6 +2,30 @@
 
 > 从仓库根 `CHANGELOG.md` 拆分而来 （2026-11-19）。按时间倒序；历史条 目保留当时的命令与路径。
 
+## 2026.12.13 — 修复「桌面图标双击后豆包不出现」
+
+### 现象与根因
+- 当天 16:02 会话异常退出后，`User Data/lockfile` 残留；16:04、16:06 两次双击桌面图标
+  都几乎立刻退出，`launch.log` 只有 `registry_flush_thread` 两行，`app/debug.log` 明确：
+  `[Repair] GetSingleInstanceHandle: Repeat launch.` /
+  `[Repair] LaunchRepairApp: Repeat launch app, repair is alread run.`。
+- 清掉残留锁后再启动，上述 `Repeat launch` 消失，应用正常进入初始化。
+  客户端版本已自更新到官方 `2.37.16`（`manifest.json`），未做任何旧版回退。
+
+### 修复
+- `run-doubao-wine11.sh` 在 `exec wine` 前用 `flock` 打开 `instance.lock`（与 `launch.log`
+  同目录）：fd 9 随 `exec` 继承给客户端，客户端退出即释放。拿到锁才清理残留的
+  `User Data/lockfile`；拿不到锁说明已有实例，绝不碰它的锁文件。
+  排除的是「进程已死但锁文件还在」这一状态，不是崩溃自动重启，也没有看门狗/守护。
+- 覆盖路径：`DOUBAO_INSTANCE_LOCK` 可覆盖锁文件位置；软件渲染路径同样生效。
+
+### 验证与边界
+- `bash -n` 通过；flock 互斥单独验证（持锁进程存在时第二次拿锁返回 BUSY）。
+- `DOUBAO_GPU=sw` 受控启动：1200×800「豆包」窗口 `IsViewable`，软件路径无回归。
+  另有一个「发生个人资料错误」对话框，属账户/云端配置问题，不在本次修复范围。
+- 硬件路径（默认 `auto`→gf）未改动；本次验证环境的工具沙箱隐藏 `/dev/dri`，
+  无法据此判定宿主 gf 状态，桌面会话中的硬件渲染仍需用户实测确认。
+
 ## 2026.11.25 — 启用显卡加速：gf 7G100 硬件渲染（DXVK→Vulkan）
 
 ### 结论

@@ -36,6 +36,11 @@
 - **点右上角 X 不会退出豆包**：那是「隐入通知栏」，而 XWayland/GNOME 下通知栏
   图标建不出来也看不见，于是看起来「关不掉」。已取证并给出显式入口
   `doubao/quit-doubao.sh`（`--quit` / `--show` / `--status`，见 2.6）。
+- **桌面图标双击没反应（2026-12-13 已修）**：上次会话异常退出后 `User Data/lockfile`
+  可能残留，下次启动被豆包 repair 组件判为重复启动并在 2 秒内退出
+  （`app/debug.log` 里 `Repeat launch app, repair is alread run`）。启动器现在用
+  `flock` 持有 `instance.lock`（随客户端退出释放），只在确认无客户端运行时清理
+  残留锁；已有实例时不碰锁文件。重跑桌面图标即可，不需要改 profile 或降级。
 - Deepin Wine 8.16 的 `RtlGetDeviceFamilyInfoEnum` 硬门槛仍在，主运行时必须是 Wine 11；
   旧版 1.56.6 不作方案、不作回退、不作验收参照。
 
