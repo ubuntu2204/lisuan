@@ -22,9 +22,26 @@
 ### 验证与边界
 - `bash -n` 通过；flock 互斥单独验证（持锁进程存在时第二次拿锁返回 BUSY）。
 - `DOUBAO_GPU=sw` 受控启动：1200×800「豆包」窗口 `IsViewable`，软件路径无回归。
-  另有一个「发生个人资料错误」对话框，属账户/云端配置问题，不在本次修复范围。
 - 硬件路径（默认 `auto`→gf）未改动；本次验证环境的工具沙箱隐藏 `/dev/dri`，
   无法据此判定宿主 gf 状态，桌面会话中的硬件渲染仍需用户实测确认。
+
+### 续查：「发生个人资料错误」弹窗（同一天，定位未完成闭环）
+- 弹窗为 Chromium 的 profile 打开失败提示（「打开您的个人资料时出了点问题，
+  部分功能可能无法使用」）。`Local State` / `Default/Preferences` /
+  `Secure Preferences` / 第二配置档 `aha\users\...\profile_explorer` 全是合法 JSON，
+  权限可写；`debug.log` 无 profile/sqlite 错误行。
+- 对照实验：分别用 `--user-data-dir` 启动 ①全新空目录 ②仅 `Local State` + 两个
+  Preferences ③完整 `Default` + `aha` ④上述内容再加 `sdk_storage` / `repair` /
+  `Crashpad` / `Monitor` / `hot_fix` / `gecko_cache`，**四组均不弹窗**；只有原
+  `User Data` 路径弹。因此 profile 内容本身完好，问题指向原路径上的残留占用
+  （此前多轮 `timeout` 杀客户端可能留下仍持有 profile 锁的进程/Wine server）。
+  实验副本已全部删除，原 profile 未改动。
+- 恢复动作（需在**用户自己的终端**执行，工具沙箱看不到容器内的进程，无法代跑）：
+  ```
+  doubao/quit-doubao.sh --quit      # SIGTERM + 本前缀 wineserver -k，彻底清占用
+  ```
+  然后从桌面图标重新启动。**这一步尚未由我实测闭环**，需用户确认弹窗是否消失；
+  若仍弹，下一步按 profile 逐项替换取证，不直接删账号数据。
 
 ## 2026.11.25 — 启用显卡加速：gf 7G100 硬件渲染（DXVK→Vulkan）
 

@@ -41,6 +41,8 @@
   （`app/debug.log` 里 `Repeat launch app, repair is alread run`）。启动器现在用
   `flock` 持有 `instance.lock`（随客户端退出释放），只在确认无客户端运行时清理
   残留锁；已有实例时不碰锁文件。重跑桌面图标即可，不需要改 profile 或降级。
+  若随后弹出「发生个人资料错误」，先在自己的终端跑 `doubao/quit-doubao.sh --quit`
+  彻底清掉残留占用再启动；对照实验证明 profile 文件内容完好，只有原路径被占用时才弹。
 - Deepin Wine 8.16 的 `RtlGetDeviceFamilyInfoEnum` 硬门槛仍在，主运行时必须是 Wine 11；
   旧版 1.56.6 不作方案、不作回退、不作验收参照。
 
