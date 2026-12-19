@@ -2,6 +2,19 @@
 
 > 从仓库根 `CHANGELOG.md` 拆分而来（2026-11-19）。按时间倒序；历史条目保留当时的命令与路径。
 
+## 2026.12.19 — CodeBuddy 桌面入口改为 use-codebuddy.sh
+
+- `~/.local/share/applications/buddycn.desktop` 的 `Exec` 由通用脚本改回
+  `electron/use-codebuddy.sh %U`，桌面图标不再绕过专用入口。
+- `use-codebuddy.sh` 默认导出仓库内 `minion-masters/gf-compat/gf_icd.json`
+  作为 `GF_VK_ICD_SHIM`，替代已不存在的 `$HOME/gf-compat/gf_icd.json`；
+  当天 18:33 启动日志显示该路径失效后回退到原始 gf ICD，本次一并修正。
+- `use-electron-gf.sh` 的 `--install-desktop/--uninstall-desktop` 支持
+  `GF_WRAPPER_SELF`，让外层 wrapper 安装/卸载时写入/还原自己的路径，
+  而不是 `exec` 后的通用脚本路径。Desktop Action 的 `--new-window`
+  仍按原设计保留系统 Exec，未改动。
+- 未加入看门狗、自动重启或常驻兜底。
+
 ## 2026.11.24 — Trae CN（国内版）纳入同一 wrapper 修复
 
 ### 根因与证据

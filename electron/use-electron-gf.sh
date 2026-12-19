@@ -176,7 +176,8 @@ fi
 
 # ---- 逆操作: 还原桌面项 Exec ----
 if [ "$UNINSTALL_DESKTOP" = 1 ]; then
-  SELF="$(readlink -f "$0")"
+  # 外层 wrapper（如 use-codebuddy.sh）可用 GF_WRAPPER_SELF 指定桌面项入口。
+  SELF="${GF_WRAPPER_SELF:-$(readlink -f "$0")}"
   UDIR="$HOME/.local/share/applications"
   found=0
   for d in "${DESKTOP_FILES[@]}"; do
@@ -210,10 +211,17 @@ fi
 # 策略: 系统级桌面项 (/usr/share) 复制到用户级 (~/.local/share) 再改写,
 #       用户级优先级更高且无需 sudo。
 if [ "$INSTALL_DESKTOP" = 1 ]; then
-  SELF="$(readlink -f "$0")"
+  # 外层 wrapper（如 use-codebuddy.sh）可用 GF_WRAPPER_SELF 指定桌面项入口。
+  SELF="${GF_WRAPPER_SELF:-$(readlink -f "$0")}"
   UDIR="$HOME/.local/share/applications"
   mkdir -p "$UDIR"
   CMD_REAL="$(readlink -f "$CMD" 2>/dev/null || echo "$CMD")"
+  # 外层 wrapper 已自带应用身份（如 use-codebuddy.sh），Exec 不必再写 --app。
+  if [ -n "${GF_WRAPPER_SELF:-}" ]; then
+    APP_ARG=""
+  else
+    APP_ARG="--app $APP"
+  fi
   found=0
   for d in "${DESKTOP_FILES[@]}"; do
     [ -f "$d" ] || continue
@@ -238,11 +246,11 @@ if [ "$INSTALL_DESKTOP" = 1 ]; then
     fi
     # 只改第一个 Exec=（主入口）：某些桌面项还有 Desktop Action 的 Exec
     # （如 CodeBuddy CN 的 --new-window），全改会丢动作参数导致功能缺失。
-    if sed -i "0,/^Exec=/s|^Exec=.*|Exec=$SELF --app $APP %U|" "$target" 2>/dev/null; then
+    if sed -i "0,/^Exec=/s|^Exec=.*|Exec=$SELF${APP_ARG:+ $APP_ARG} %U|" "$target" 2>/dev/null; then
       # 补齐执行位: 系统桌面项复制过来时通常无执行位, 且 sed -i 会丢失执行位;
       # 不可执行的脚本型桌面项会被 GNOME 从应用菜单隐藏
       chmod +x "$target" 2>/dev/null || true
-      echo "OK: $target 的 Exec 已切到本 wrapper (--app $APP)"
+      echo "OK: $target 的 Exec 已切到本 wrapper${APP_ARG:+ ($APP_ARG)}"
       found=1
     else
       echo "!! 改写失败: $target (权限不足?)" >&2
